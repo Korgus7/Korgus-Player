@@ -1988,7 +1988,7 @@ void Commander::paint (Graphics& g)
     // riadok so správou / priebehom prenosu
     g.setColour (col::panel);
     g.fillRect (ml);
-    if (transfer != nullptr || ftpJob != nullptr || task != nullptr)
+    if ((transfer != nullptr || ftpJob != nullptr || task != nullptr) && copyBox == nullptr)   // keď je okno priebehu uprostred, dole nič
     {
         const double pr = transfer != nullptr ? transfer->progress() : ftpJob != nullptr ? ftpJob->progress() : task->progress.load();
         g.setColour (col::accent);
@@ -2477,9 +2477,11 @@ void Commander::timerCallback()
         }
         else
         {
-            message ((transfer->isMove() ? tr ("Presúvam ") : tr ("Kopírujem ")) + String (transfer->currentIndex() + 1) + " / " + String (transfer->count())
-                     + " · " + String (roundToInt (transfer->progress() * 100.0)) + " %" + tr (" · Esc = zrušiť"));
             updateCopyBox();
+            if (copyBox == nullptr)
+                message ((transfer->isMove() ? tr ("Presúvam ") : tr ("Kopírujem ")) + String (transfer->currentIndex() + 1) + " / " + String (transfer->count())
+                         + " · " + String (roundToInt (transfer->progress() * 100.0)) + " %" + tr (" · Esc = zrušiť"));
+            else message ({});
         }
     }
     if (task != nullptr)
@@ -2508,10 +2510,12 @@ void Commander::timerCallback()
         else
         {
             const auto k = ftpJob->kind();
-            message ((k == FtpJob::Kind::Upload ? tr ("Nahrávam na server ") : k == FtpJob::Kind::Download ? tr ("Sťahujem ") : tr ("Mažem na serveri "))
-                     + String (ftpJob->currentIndex() + 1) + " / " + String (jmax (1, ftpJob->count()))
-                     + " · " + String (roundToInt (ftpJob->progress() * 100.0)) + " %" + tr (" · Esc = zrušiť"));
             updateCopyBox();
+            if (copyBox == nullptr)
+                message ((k == FtpJob::Kind::Upload ? tr ("Nahrávam na server ") : k == FtpJob::Kind::Download ? tr ("Sťahujem ") : tr ("Mažem na serveri "))
+                         + String (ftpJob->currentIndex() + 1) + " / " + String (jmax (1, ftpJob->count()))
+                         + " · " + String (roundToInt (ftpJob->progress() * 100.0)) + " %" + tr (" · Esc = zrušiť"));
+            else message ({});
         }
     }
     if (tick % 8 == 4 && ! busy()) checkWatches();
