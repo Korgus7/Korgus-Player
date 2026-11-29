@@ -771,6 +771,70 @@ void MainComponent::transferToOther (bool move)
     });
 }
 
+void MainComponent::filesDropped (const StringArray& paths, int x, int y)
+{
+    Array<File> files;
+    for (auto& p : paths) if (File (p).exists()) files.add (File (p));
+    if (files.isEmpty()) return;
+    const Point<int> pt (x, y);
+    auto dirFor = [&] (FileGrid& g) -> File
+    {
+        const auto f = g.fileAt (g.getLocalPoint (this, pt));
+        return f.isDirectory() ? f : g.getFolder();   // na priečinok v zozname → do neho
+    };
+    if (grid.isVisible() && grid.getBounds().contains (pt) && ! grid.isListMode()) { copyDroppedTo (files, dirFor (grid)); return; }
+    if (dual && grid2.isVisible() && dualHolder.getBounds().contains (pt)) { copyDroppedTo (files, dirFor (grid2)); return; }
+    if (tree.isVisible() && tree.getBounds().contains (pt))
+    {
+        const auto d = tree.folderAt (tree.getLocalPoint (this, pt));
+        if (d.isDirectory()) { copyDroppedTo (files, d); return; }
+    }
+    // inde v okne (náhľad, prehrávač, horná lišta) → otvoriť pretiahnutý súbor
+    const auto& f = files[0];
+    if (f.isDirectory()) openFolder (f);
+    else openFolder (f.getParentDirectory(), f);
+}
+
+void MainComponent::copyDroppedTo (const Array<File>& files, const File& dir)
+{
+    if (! dir.isDirectory()) return;
+    Array<File> todo;
+    for (auto& f : files) if (f.getParentDirectory() != dir) todo.add (f);
+    if (todo.isEmpty()) { if (files.size() == 1 && grid.getFolder() == dir) grid.setFolder (dir, files[0]); return; }   // už tu je
+    for (auto& f : todo)
+        if (f.isDirectory() && (dir == f || dir.isAChildOf (f))) { message (tr ("Priečinok sa nedá kopírovať sám do seba."), true); return; }
+    const String what = todo.size() == 1 ? todo[0].getFileName().quoted() : String (todo.size()) + tr (" súborov");
+    Component::SafePointer<MainComponent> sp (this);
+    AlertWindow::showAsync (MessageBoxOptions().withTitle (tr ("Kopírovať"))
+                                .withMessage (tr ("Kopírovať ") + what + tr (" do:") + "\n" + dir.getFullPathName())
+                                .withButton (tr ("Kopírovať")).withButton (tr ("Zrušiť"))
+                                .withAssociatedComponent (this),
+                            [sp, todo, dir] (int r)
+    {
+        if (sp == nullptr || r != 1) return;
+        std::vector<Transfer::Item> items;
+        for (auto& f : todo)
+        {
+            auto dest = dir.getChildFile (f.getFileName());
+            if (dest.exists()) dest = dir.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension(), true);
+            items.push_back ({ f, dest });
+        }
+        const File last = items.back().to;
+        sp->startTransfer (std::move (items), false, [sp, dir, last] (Transfer& t)
+        {
+            if (sp == nullptr) return;
+            if (sp->grid.getFolder() == dir) sp->grid.setFolder (dir, last);
+            if (sp->grid2.getFolder() == dir) sp->grid2.reload();
+            sp->tree.refreshFolder (dir);
+            sp->updateFolderInfo();
+            String m = (t.wasCancelled() ? tr ("Kopírovanie zrušené · skopírované: ") : tr ("Skopírované: "))
+                       + String ((int) t.completed.size()) + tr (" → ") + dir.getFileName();
+            if (t.error.isNotEmpty()) m << " · " << t.error;
+            sp->message (m, t.error.isNotEmpty());
+        });
+    });
+}
+
 // ---------------------------------------------------------------- navigácia
 
 void MainComponent::openFolder (const File& folder, const File& toSelect)

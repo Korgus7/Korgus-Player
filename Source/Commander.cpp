@@ -1640,6 +1640,21 @@ void CmdPanel::itemDropped (const SourceDetails& d)
     owner.dropped (*src, *this, ModifierKeys::currentModifiers.isShiftDown());
 }
 
+void CmdPanel::filesDropped (const StringArray& paths, int x, int y)
+{
+    dropHover = false;
+    repaint();
+    Array<File> files;
+    for (auto& p : paths) if (File (p).exists()) files.add (File (p));
+    if (files.isEmpty()) return;
+    // pustené na priečinok v zozname → do neho, inak do priečinka panelu
+    File target = folder;
+    const int r = rowAt ({ x, y });
+    if (r >= 0 && r < (int) entries.size() && entries[(size_t) r].dir && ! entries[(size_t) r].up) target = entries[(size_t) r].file;
+    owner.setActive (*this);
+    owner.droppedFromOutside (files, target, *this);
+}
+
 // ================================================================ Commander
 
 Commander::Commander (PropertiesFile& s) : settings (s)
@@ -2243,7 +2258,7 @@ void Commander::copyOrMove (bool move)
     });
 }
 
-void Commander::runCopyMove (Array<File> files, File srcDir, File target, bool move, bool asName)
+void Commander::runCopyMove (Array<File> files, File srcDir, File target, bool move, bool asName, bool fromOutside)
 {
     std::vector<Transfer::Item> pairs;
     for (auto& f : files)
@@ -2253,7 +2268,7 @@ void Commander::runCopyMove (Array<File> files, File srcDir, File target, bool m
         if (f.isDirectory() && to.isAChildOf (f)) { message (tr ("Priečinok sa nedá kopírovať sám do seba."), true); return; }
         pairs.push_back ({ f, to });
     }
-    CmdPanel* srcPanel = sameFile (left.getFolder(), srcDir) ? &left : &right;
+    CmdPanel* srcPanel = fromOutside ? nullptr : (sameFile (left.getFolder(), srcDir) ? &left : &right);
     const bool sameDrive = sameFile (Transfer::rootOf (srcDir), Transfer::rootOf (asName ? target.getParentDirectory() : target));
 
     Component::SafePointer<Commander> sp (this);
@@ -2281,7 +2296,7 @@ void Commander::runCopyMove (Array<File> files, File srcDir, File target, bool m
         {
             if (sp == nullptr) return;
             if (move) sp->finishMove (merged, srcPanel);
-            else { sp->left.reload(); sp->right.reload(); srcPanel->clearMarks(); }
+            else { sp->left.reload(); sp->right.reload(); if (srcPanel != nullptr) srcPanel->clearMarks(); }
             String m = t.wasCancelled() ? tr ("Zrušené · hotové: ") : (move ? tr ("Presunuté: ") : tr ("Skopírované: "));
             m << String ((int) t.completed.size()) << tr (" → ") << target.getFullPathName();
             if (t.error.isNotEmpty()) m << String::fromUTF8 (" \xc2\xb7 ") << t.error;
@@ -2946,6 +2961,29 @@ void Commander::unpack()
             sp->left.reload();
             sp->right.reload();
             sp->message (j.error.isNotEmpty() ? j.error : tr ("Rozbalené: ") + items (arcs.size()), j.error.isNotEmpty());
+        });
+    });
+}
+
+void Commander::droppedFromOutside (const Array<File>& files, const File& target, CmdPanel& to)
+{
+    if (busy() || ! target.isDirectory()) return;
+    Array<File> todo;
+    for (auto& f : files) if (! sameFile (f.getParentDirectory(), target)) todo.add (f);
+    if (todo.isEmpty()) { if (files.size() == 1) to.selectFile (files[0]); return; }   // už tu je
+    const String what = todo.size() == 1 ? todo[0].getFileName().quoted() : items (todo.size());
+    const String def = target.getFullPathName();
+    Component::SafePointer<Commander> sp (this);
+    dialog (tr ("Kopírovať"), tr ("Kopírovať ") + what + tr (" do:"), &def, { tr ("Kopírovať"), tr ("Zrušiť") },
+            [sp, todo] (int r, String t)
+    {
+        if (sp == nullptr || r != 1) return;
+        t = t.trim().unquoted().trim();
+        const File dst (t);
+        if (! File::isAbsolutePath (t) || ! dst.isDirectory()) { sp->message (tr ("Cieľový priečinok neexistuje: ") + t, true); return; }
+        MessageManager::callAsync ([sp, todo, dst]
+        {
+            if (sp != nullptr) sp->runCopyMove (todo, todo[0].getParentDirectory(), dst, false, false, true);
         });
     });
 }

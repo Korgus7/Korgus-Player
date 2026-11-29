@@ -58,6 +58,7 @@ public:
     void setThumbWidth (int px);
     void setRowHeight (int px);
     int getThumbWidth() const { return cellW; }
+    File fileAt (Point<int> pInGrid) const;   // súbor pod bodom (súradnice FileGrid), inak prázdny
     // písmo názvu pod náhľadom rastie s náhľadom (na veľkých monitoroch)
     float nameFontSize() const { return 11.5f + (float) (cellW - minThumbW) * 0.045f; }
     int nameHeight() const { return roundToInt (nameFontSize() * 2.3f + 2.0f); }

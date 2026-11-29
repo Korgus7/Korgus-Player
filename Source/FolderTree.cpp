@@ -296,6 +296,14 @@ FolderItem* FolderTree::findLoaded (const File& folder)
     return walk (root.get());
 }
 
+File FolderTree::folderAt (Point<int> p) const
+{
+    const auto tp = tree.getLocalPoint (this, p);
+    if (auto* it = dynamic_cast<FolderItem*> (tree.getItemAt (tp.y)))
+        return it->getFile();
+    return {};
+}
+
 void FolderTree::refreshFolder (const File& folder)
 {
     if (auto* it = findLoaded (folder))

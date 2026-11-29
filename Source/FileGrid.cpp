@@ -110,6 +110,12 @@ Rectangle<int> FileGrid::cellBounds (int index) const
     return { x0 + (index % cols) * (cellW + gap), gap + (index / cols) * (cellH + gap), cellW, cellH };
 }
 
+File FileGrid::fileAt (Point<int> pInGrid) const
+{
+    const int i = indexAt (content.getLocalPoint (this, pInGrid));
+    return isPositiveAndBelow (i, (int) entries.size()) ? entries[(size_t) i].file : File();
+}
+
 int FileGrid::indexAt (Point<int> p) const
 {
     if (entries.empty()) return -1;

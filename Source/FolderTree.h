@@ -17,6 +17,7 @@ public:
 
     // Znova načíta podpriečinky daného priečinka (ak je v strome načítaný)
     void refreshFolder (const File& folder);
+    File folderAt (Point<int> pInTree) const;   // priečinok pod bodom (pri ťahaní súborov)
 
     std::function<void (const File&)> onFolderSelected;
 

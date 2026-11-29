@@ -100,7 +100,7 @@ private:
 class Commander;
 
 // Jeden panel: lišta diskov, cesta, hlavička stĺpcov, zoznam, súčet dole
-class CmdPanel : public Component, public DragAndDropTarget, private ScrollBar::Listener
+class CmdPanel : public Component, public DragAndDropTarget, public FileDragAndDropTarget, private ScrollBar::Listener
 {
 public:
     struct Entry { File file; String name, ext; bool dir = false, up = false; int64 size = 0; Time mod; Colour colour; bool hidden = false; String rpath; int hostIdx = -1; };
@@ -182,6 +182,11 @@ public:
     bool isInterestedInDragSource (const SourceDetails& d) override;
     void itemDragEnter (const SourceDetails&) override { dropHover = true; repaint(); }
     void itemDragExit (const SourceDetails&) override { dropHover = false; repaint(); }
+    // súbory pretiahnuté zvonku (Prieskumník, Player, e-mail…) → kopírovať sem
+    bool isInterestedInFileDrag (const StringArray&) override { return ! net && ftp == nullptr && arc == File(); }
+    void fileDragEnter (const StringArray&, int, int) override { dropHover = true; repaint(); }
+    void fileDragExit (const StringArray&) override { dropHover = false; repaint(); }
+    void filesDropped (const StringArray& files, int x, int y) override;
     void itemDropped (const SourceDetails& d) override;
 
 private:
@@ -292,6 +297,7 @@ public:
     CmdPanel& activePanel() { return *act; }
     CmdPanel& otherPanel() { return act == &left ? right : left; }
     void dropped (CmdPanel& from, CmdPanel& to, bool move);
+    void droppedFromOutside (const Array<File>& files, const File& target, CmdPanel& to);
     void message (const String& m, bool error = false);
     void dialog (const String& title, const String& text, const String* edit, const StringArray& buttons,
                  std::function<void (int, String)> done);
@@ -397,7 +403,7 @@ private:
     void updateCopyBox();
     void timerCallback() override;
     void startTransfer (std::vector<Transfer::Item> items, bool move, std::function<void (Transfer&)> done);
-    void runCopyMove (Array<File> files, File src, File target, bool move, bool singleAsName);
+    void runCopyMove (Array<File> files, File src, File target, bool move, bool singleAsName, bool fromOutside = false);
     void finishMove (const Array<File>& dirsToRemove, CmdPanel* srcPanel);
     void remoteCopyMove (bool move);
     void archiveCopy (bool move);

@@ -66,7 +66,7 @@ private:
     }
 };
 
-class MainComponent : public Component, private FocusChangeListener
+class MainComponent : public Component, public FileDragAndDropTarget, private FocusChangeListener
 {
 public:
     explicit MainComponent (const String& commandLine);
@@ -176,6 +176,10 @@ private:
     FileGrid& otherGrid() { return &activeGrid() == &grid ? grid2 : grid; }
     void openFolderIn (FileGrid& g, const File& folder, const File& toSelect = {});
     void transferToOther (bool move);
+    // súbory pretiahnuté zvonku: na zoznam / priečinok = kopírovať tam, inde v okne = otvoriť
+    bool isInterestedInFileDrag (const StringArray&) override { return ! kcMode; }
+    void filesDropped (const StringArray& files, int x, int y) override;
+    void copyDroppedTo (const Array<File>& files, const File& dir);
     bool moveFilesTo (const Array<File>& files, const File& dir, FileGrid& source);
     void focusChangeNotify();
     void globalFocusChanged (Component*) override;
