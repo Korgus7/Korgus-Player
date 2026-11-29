@@ -2672,9 +2672,13 @@ void MainComponent::renameSelected()
 
     if (auto* ed = renameWindow->getTextEditor ("name"))
     {
+        // ako v TC: označí sa len názov bez prípony (okno inak pri získaní fokusu označí všetko)
         const int base = f.isDirectory() ? f.getFileName().length() : f.getFileNameWithoutExtension().length();
+        ed->setSelectAllWhenFocused (false);
         ed->grabKeyboardFocus();
         ed->setHighlightedRegion ({ 0, base });
+        Component::SafePointer<TextEditor> se (ed);
+        MessageManager::callAsync ([se, base] { if (se != nullptr) se->setHighlightedRegion ({ 0, base }); });
     }
 }
 

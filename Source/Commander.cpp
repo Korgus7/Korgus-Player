@@ -868,10 +868,16 @@ void CmdPanel::renameInPlace()
     renameEd->setText (flat ? e.file.getFileName() : e.name, false);
     renameEd->setBounds (n.withRight (x.getRight()).withTrimmedLeft (18).expanded (0, 1));
     addAndMakeVisible (*renameEd);
+    renameEd->setSelectAllWhenFocused (false);
     renameEd->grabKeyboardFocus();
     const String rn = flat ? e.file.getFileName() : e.name;
     const int dot = e.dir ? -1 : rn.lastIndexOfChar ('.');
-    renameEd->setHighlightedRegion ({ 0, dot > 0 ? dot : rn.length() });
+    const Range<int> sel { 0, dot > 0 ? dot : rn.length() };   // ako v TC: len názov, prípona ostane
+    renameEd->setHighlightedRegion (sel);
+    {
+        Component::SafePointer<TextEditor> se (renameEd.get());
+        MessageManager::callAsync ([se, sel] { if (se != nullptr) se->setHighlightedRegion (sel); });
+    }
 
     Component::SafePointer<CmdPanel> sp (this);
     auto finish = [sp] (bool commit)
