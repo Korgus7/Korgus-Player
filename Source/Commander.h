@@ -270,6 +270,9 @@ public:
     explicit Commander (PropertiesFile& settings);
     ~Commander() override;
 
+    // ťahanie súborov z panelu von z okna (Prieskumník, DAW, e-mail…) – kopíruje sa
+    bool shouldDropFilesWhenDraggedExternally (const DragAndDropTarget::SourceDetails& d, StringArray& files, bool& canMoveFiles) override;
+
     void start();                         // pri zobrazení: priečinky z nastavení
     void saveState();
     void focusActive();

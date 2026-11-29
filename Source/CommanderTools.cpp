@@ -1079,6 +1079,16 @@ void Commander::openNet()
     act->grabKeyboardFocus();
 }
 
+bool Commander::shouldDropFilesWhenDraggedExternally (const DragAndDropTarget::SourceDetails& d, StringArray& files, bool& canMoveFiles)
+{
+    auto* p = dynamic_cast<CmdPanel*> (d.sourceComponent.get());
+    if (p == nullptr || p->isVirtual()) return false;   // z FTP a archívu sa von ťahať nedá
+    for (auto& e : p->selectedEntries())
+        if (! e.up) files.add (e.file.getFullPathName());
+    canMoveFiles = false;
+    return ! files.isEmpty();
+}
+
 void Commander::showFile (const File& f)
 {
     const auto dir = f.getParentDirectory();

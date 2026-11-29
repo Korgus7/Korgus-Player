@@ -55,6 +55,7 @@ private:
     // výrez zo zvuku (0..1 z dĺžky), -1 = nič
     double selA = -1, selB = -1;
     bool selecting = false;
+    bool pendingLarge = false;   // stlačené na veľkom obrázku: pustenie = otvoriť, ťahanie = súbor von
     TextButton loopB, saveSelB, clearSelB;
     int dragEdge = -1;                      // tahanie ciary vyrezu: 0 zaciatok, 1 koniec
     double dragFrac0 = 0;                   // poloha ciary pri chyteni (Shift = jemne)

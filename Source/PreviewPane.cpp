@@ -520,7 +520,7 @@ void PreviewPane::mouseDown (const MouseEvent& e)
     }
     if (! e.mods.isPopupMenu() && overLargeImage (e.getPosition()))
     {
-        if (onOpenLarge) onOpenLarge();
+        pendingLarge = true;      // otvorí sa pri pustení; ťahanie = súbor von z okna
         return;
     }
     draggingView = mode == Mode::Audio && zoomed() && overviewArea().contains (e.getPosition());
@@ -543,6 +543,14 @@ void PreviewPane::mouseDown (const MouseEvent& e)
 
 void PreviewPane::mouseDrag (const MouseEvent& e)
 {
+    if (pendingLarge)
+    {
+        if (e.getDistanceFromDragStart() < 8) return;
+        pendingLarge = false;
+        if (current.existsAsFile())
+            DragAndDropContainer::performExternalDragDropOfFiles ({ current.getFullPathName() }, false, this);
+        return;
+    }
     if (! ((mode == Mode::Audio || mode == Mode::Midi) && waveArea().contains (e.getMouseDownPosition()))) return;
     if (mode == Mode::Midi) { seekFromMouse (e.x); return; }
     if (draggingView)
@@ -576,6 +584,7 @@ void PreviewPane::mouseDrag (const MouseEvent& e)
 
 void PreviewPane::mouseUp (const MouseEvent&)
 {
+    if (pendingLarge) { pendingLarge = false; if (onOpenLarge) onOpenLarge(); return; }
     if (draggingView) { draggingView = false; return; }
     if (dragEdge >= 0)
     {
