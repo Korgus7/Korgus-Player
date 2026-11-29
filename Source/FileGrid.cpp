@@ -573,6 +573,7 @@ void FileGrid::activate (int index)
 
 bool FileGrid::keyPressed (const KeyPress& key)
 {
+    content.slowRename.stopTimer();
     if (entries.empty())
     {
         if (key == KeyPress::backspaceKey && onGoUp) { onGoUp(); return true; }
@@ -990,6 +991,8 @@ void FileGrid::Header::mouseUp (const MouseEvent&)
 
 void FileGrid::Content::mouseDown (const MouseEvent& e)
 {
+    slowRename.stopTimer();
+    const bool hadFocus = owner.hasKeyboardFocus (true);
     owner.grabKeyboardFocus();
     dragging = false;
     clearOnUp = false;
@@ -1026,12 +1029,25 @@ void FileGrid::Content::mouseDown (const MouseEvent& e)
     // obyčajný klik na označený súbor: označenie ostane kvôli ťahaniu, zruší sa až pri pustení
     if (owner.marked[(size_t) i] && owner.getNumMarked() > 1) clearOnUp = true;
     else owner.clearMarks();
+    // klik na názov už vybraného súboru a chvíľu nič → premenovať (dvojklik to zruší)
+    if (i == owner.selected && hadFocus && e.getNumberOfClicks() == 1 && owner.onRenameRequest != nullptr && ! clearOnUp)
+    {
+        const auto cell = owner.cellBounds (i);
+        const bool onName = owner.mode == Mode::List ? owner.listColumns (cell).name.contains (e.getPosition())
+                                                     : cell.withTop (cell.getBottom() - owner.nameHeight()).contains (e.getPosition());
+        if (onName)
+        {
+            slowRename.fn = [this, i] { if (! dragging && owner.selected == i && owner.onRenameRequest) owner.onRenameRequest(); };
+            slowRename.startTimer (MouseEvent::getDoubleClickTimeout() + 150);
+        }
+    }
     owner.anchor = i;
     owner.selectIndex (i);
 }
 
 void FileGrid::Content::mouseDrag (const MouseEvent& e)
 {
+    if (e.getDistanceFromDragStart() > 4) slowRename.stopTimer();
     if (dragging || e.getDistanceFromDragStart() < 8 || e.mods.isPopupMenu()) return;
     if (owner.indexAt (e.getMouseDownPosition()) < 0) return;
     dragging = true;
@@ -1053,6 +1069,7 @@ void FileGrid::Content::mouseUp (const MouseEvent&)
 
 void FileGrid::Content::mouseDoubleClick (const MouseEvent& e)
 {
+    slowRename.stopTimer();
     const int i = owner.indexAt (e.getPosition());
     if (i >= 0) owner.activate (i);
 }

@@ -608,6 +608,7 @@ void FtpJob::run()
             else
             {
                 current = idx++;
+                setCurrent (o.local.getFullPathName(), o.remote, o.size);
                 if (! session->upload (o.local, o.remote, cancelled, done, err)) { if (! cancelled) error = err + " (" + o.local.getFileName() + ")"; break; }
                 ++completed;
             }
@@ -618,6 +619,7 @@ void FtpJob::run()
             else
             {
                 current = idx++;
+                setCurrent (o.remote, o.local.getFullPathName(), o.size);
                 if (! session->download (o.remote, o.local, cancelled, done, err)) { if (! cancelled) error = err + " (" + o.remote.fromLastOccurrenceOf ("/", false, false) + ")"; break; }
                 ++completed;
             }

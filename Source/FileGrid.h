@@ -79,6 +79,7 @@ public:
     std::function<void (const File&)> onActivateFile;   // Enter / dvojklik na súbor
     std::function<void()> onModeChanged;
     std::function<void (Point<int>)> onContextMenu;   // pravé tlačidlo (súradnice obrazovky)
+    std::function<void()> onRenameRequest;            // ako v TC: druhý klik na vybraný súbor (na názov) → premenovať
 
     bool keyPressed (const KeyPress& key) override;
     void resized() override;
@@ -109,6 +110,7 @@ private:
         void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override;
         FileGrid& owner;
         bool dragging = false, clearOnUp = false;
+        struct Once : Timer { std::function<void()> fn; void timerCallback() override { stopTimer(); if (fn) fn(); } } slowRename;
     };
 
     class Header : public Component

@@ -995,6 +995,7 @@ void Commander::autoUploadScan()
     if (its.empty()) return;
     const int n = (int) its.size();
     Component::SafePointer<Commander> sp (this);
+    autoJob = true;   // automatické nahrávanie – bez okna priebehu uprostred
     startFtpJob (s, FtpJob::Kind::Upload, std::move (its), false, [sp, n, changed] (FtpJob& j)
     {
         if (sp == nullptr) return;
@@ -1097,6 +1098,23 @@ void Commander::showFile (const File& f)
         if (! q->isVirtual() && q->getFolder() == dir) { p = q; break; }
     p->setFolder (dir, f);
     if (p != act) setActive (*p);
+}
+
+void Commander::swapPanels()
+{
+    if (left.isVirtual() || right.isVirtual()) { message (tr ("Panel so serverom, archívom alebo sieťou sa vymeniť nedá."), true); return; }
+    const auto tl = left.getTabs(), tr_ = right.getTabs();
+    const int cl = left.getCurTab(), cr = right.getCurTab();
+    const File fl = left.getFolder(), fr = right.getFolder();
+    const auto* el = left.currentEntry();
+    const auto* er = right.currentEntry();
+    const File sl = el != nullptr && ! el->up ? el->file : File(), sr = er != nullptr && ! er->up ? er->file : File();
+    left.setTabs (tr_, cr);
+    right.setTabs (tl, cl);
+    left.setFolder (fr, sr);
+    right.setFolder (fl, sl);
+    setActive (act == &left ? right : left);   // kurzor ostane na tom istom obsahu
+    saveState();
 }
 
 void Commander::toggleNet()

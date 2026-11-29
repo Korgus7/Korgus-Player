@@ -231,6 +231,7 @@ private:
     bool rightDown = false, markMode = true, menuShown = false;
     int rightAnchor = -1, rightLast = -1;
     struct Hold : Timer { std::function<void()> fn; void timerCallback() override { stopTimer(); fn(); } } hold;
+    Hold slowRename;   // ako v TC: druhý klik na vybraný súbor (nie dvojklik) → premenovať
     bool dragStarted = false;
 
     static constexpr int driveH = 26, pathH = 22, headH = 20, footH = 20;
@@ -353,7 +354,8 @@ public:
     // sieť v paneli (Sieť v lište diskov) a podrobnosti / kamera v druhom paneli
     void openNet();
     void showFile (const File& f);        // otvoriť priečinok súboru a označiť ho (napr. prijatý z mobilu)
-    void toggleNet();                     // tlačidlo Sieť v hornej lište: zapnúť / späť do priečinka
+    void toggleNet();
+    void swapPanels();                    // vymeniť ľavý a pravý panel (Ctrl+U, šípky v hornej lište)                     // tlačidlo Sieť v hornej lište: zapnúť / späť do priečinka
     std::function<void()> onNetState;
     std::function<void (int)> onAppearance;   // 1 tmava, 2 svetla, 3 slovensky, 4 anglicky (ako v Playeri)     // zmena (pre zvýraznenie tlačidla Sieť)
     NetEngine& netEngine();
@@ -399,7 +401,7 @@ private:
     std::unique_ptr<Transfer> transfer;
     std::function<void (Transfer&)> transferDone;
     std::unique_ptr<Component> copyBox;   // okno priebehu kopirovania (ako v Total Commanderi)
-    double transferStart = 0; bool copyInBackground = false;
+    double transferStart = 0; bool copyInBackground = false, autoJob = false;
     void updateCopyBox();
     void timerCallback() override;
     void startTransfer (std::vector<Transfer::Item> items, bool move, std::function<void (Transfer&)> done);

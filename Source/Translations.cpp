@@ -9,6 +9,13 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Vymeniť", "Swap" },
+        { "Vymeniť ľavý a pravý panel (Ctrl+U)", "Swap the left and right panel (Ctrl+U)" },
+        { "Panel so serverom, archívom alebo sieťou sa vymeniť nedá.", "A panel with a server, archive or network can't be swapped." },
+        { "Presúvanie na server", "Moving to the server" },
+        { "Nahrávanie na server", "Uploading to the server" },
+        { "Presúvanie zo servera", "Moving from the server" },
+        { "Sťahovanie zo servera", "Downloading from the server" },
         { "Korgus Commander – dva panely na prácu so súbormi", "Korgus Commander – two panels for working with files" },
         { "Korgus Player – náhľady, fotky, hudba a video", "Korgus Player – thumbnails, photos, music and video" },
         { "Ak to stále nejde: sieť je vo Windows nastavená ako Verejná – prepni ju na Súkromnú.", "If it still doesn't work: the network is set to Public in Windows – switch it to Private." },

@@ -1334,6 +1334,7 @@ void CmdPanel::focusGained (FocusChangeType)
 
 bool CmdPanel::keyPressed (const KeyPress& key)
 {
+    slowRename.stopTimer();
     if (renameEd != nullptr) return false;
     const int k = key.getKeyCode();
     const auto mods = key.getModifiers();
@@ -1405,6 +1406,8 @@ bool CmdPanel::keyPressed (const KeyPress& key)
 
 void CmdPanel::mouseDown (const MouseEvent& e)
 {
+    slowRename.stopTimer();
+    const bool wasActive = &owner.activePanel() == this && hasKeyboardFocus (true);
     grabKeyboardFocus();
     owner.setActive (*this);
     renameEd.reset();
@@ -1492,7 +1495,19 @@ void CmdPanel::mouseDown (const MouseEvent& e)
         hold.startTimer (500);
         return;
     }
-    if (r >= 0) setCursor (r);
+    if (r >= 0)
+    {
+        // klik na už vybraný súbor (na názov) a chvíľu nič → premenovať (dvojklik to zruší)
+        Rectangle<int> n, x, s, d;
+        columns (itemRect (r), n, x, s, d);
+        const bool onName = thumbs || (p.x >= n.getX() && p.x < (x.getWidth() > 0 ? x.getX() : n.getRight()));
+        if (r == cursor && e.getNumberOfClicks() == 1 && ! e.mods.isAnyModifierKeyDown() && onName && ! entries[(size_t) r].up && wasActive)
+        {
+            slowRename.fn = [this, r] { if (r == cursor && renameEd == nullptr && ! dragStarted) renameInPlace(); };
+            slowRename.startTimer (MouseEvent::getDoubleClickTimeout() + 150);
+        }
+        setCursor (r);
+    }
 }
 
 int CmdPanel::separatorAt (Point<int> p) const
@@ -1515,6 +1530,7 @@ void CmdPanel::mouseMove (const MouseEvent& e)
 
 void CmdPanel::mouseDrag (const MouseEvent& e)
 {
+    if (e.getDistanceFromDragStart() > 4) slowRename.stopTimer();
     if (colDrag >= 0)
     {
         // stĺpce sú ukotvené vpravo: ťahanie čiarky doľava stĺpec napravo od nej rozšíri
@@ -1598,6 +1614,7 @@ void CmdPanel::mouseUp (const MouseEvent&)
 
 void CmdPanel::mouseDoubleClick (const MouseEvent& e)
 {
+    slowRename.stopTimer();
     if (e.mods.isLeftButtonDown() && rowAt (e.getPosition()) >= 0) openCurrent();
 }
 
@@ -1693,6 +1710,7 @@ Commander::Commander (PropertiesFile& s) : settings (s)
 Commander::~Commander()
 {
     stopTimer();
+    copyBox.reset();
     transfer.reset();
     ftpJob.reset();
     task.reset();
@@ -2067,13 +2085,7 @@ bool Commander::handleKey (const KeyPress& key)
     if (mods.isAltDown() && k == KeyPress::F7Key) { searchFiles(); return true; }
     if (mods.isAltDown() && k == KeyPress::F1Key) { left.showDriveMenu(); return true; }
     if (mods.isAltDown() && k == KeyPress::F2Key) { right.showDriveMenu(); return true; }
-    if (mods.isCtrlDown() && (k == 'u' || k == 'U'))
-    {
-        const File a = left.getFolder(), b = right.getFolder();
-        left.setFolder (b);
-        right.setFolder (a);
-        return true;
-    }
+    if (mods.isCtrlDown() && (k == 'u' || k == 'U')) { swapPanels(); return true; }
     if (mods.isCtrlDown() && (k == 'r' || k == 'R'))
     {
         if (act->isNet()) { auto& e = netEngine(); if (! e.isScanning()) e.start (e.range()); act->fillNet(); }
@@ -2330,15 +2342,23 @@ namespace
 {
     struct CopyBox : Component
     {
-        Transfer& t; std::function<void()> onBackground;
+        Transfer* t = nullptr; FtpJob* fj = nullptr; std::function<void()> onBackground;
         TextButton bgB { tr ("Na pozadí") }, pauseB { tr ("Pauza") }, cancelB { tr ("Zrušiť") };
         String from, to, info; double totalP = 0, fileP = 0;
-        CopyBox (Transfer& tr_) : t (tr_)
+        CopyBox (Transfer* tr_, FtpJob* fj_) : t (tr_), fj (fj_)
         {
             for (auto* b : { &bgB, &pauseB, &cancelB }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (*b); }
+            pauseB.setVisible (t != nullptr);   // FTP sa pozastaviť nedá
             bgB.onClick = [this] { if (onBackground) onBackground(); };
-            pauseB.onClick = [this] { t.setPaused (! t.isPaused()); pauseB.setButtonText (t.isPaused() ? tr ("Pokračovať") : tr ("Pauza")); };
-            cancelB.onClick = [this] { t.setPaused (false); t.cancel(); };
+            pauseB.onClick = [this] { if (t == nullptr) return; t->setPaused (! t->isPaused()); pauseB.setButtonText (t->isPaused() ? tr ("Pokračovať") : tr ("Pauza")); };
+            cancelB.onClick = [this] { if (t != nullptr) { t->setPaused (false); t->cancel(); } if (fj != nullptr) fj->cancel(); };
+        }
+        String title() const
+        {
+            if (t != nullptr) return t->isMove() ? tr ("Presúvanie") : tr ("Kopírovanie");
+            if (fj == nullptr) return {};
+            return fj->kind() == FtpJob::Kind::Upload ? (fj->isMove() ? tr ("Presúvanie na server") : tr ("Nahrávanie na server"))
+                                                      : (fj->isMove() ? tr ("Presúvanie zo servera") : tr ("Sťahovanie zo servera"));
         }
         void paint (Graphics& g) override
         {
@@ -2347,7 +2367,7 @@ namespace
             g.setColour (col::line); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
             auto a = getLocalBounds().reduced (16, 12);
             g.setColour (col::text); g.setFont (FontOptions (14.0f));
-            g.drawText (t.isMove() ? tr ("Presúvanie") : tr ("Kopírovanie"), a.removeFromTop (22), Justification::centredLeft);
+            g.drawText (title(), a.removeFromTop (22), Justification::centredLeft);
             g.setFont (FontOptions (12.5f)); g.setColour (col::textDim);
             g.drawText (tr ("Z: ") + from, a.removeFromTop (18), Justification::centredLeft, true);
             g.drawText (tr ("Do: ") + to, a.removeFromTop (18), Justification::centredLeft, true);
@@ -2372,7 +2392,7 @@ namespace
         {
             auto b = getLocalBounds().reduced (16, 12).removeFromBottom (28);
             cancelB.setBounds (b.removeFromRight (96)); b.removeFromRight (8);
-            pauseB.setBounds (b.removeFromRight (96)); b.removeFromRight (8);
+            if (pauseB.isVisible()) { pauseB.setBounds (b.removeFromRight (96)); b.removeFromRight (8); }
             bgB.setBounds (b.removeFromRight (96));
         }
     };
@@ -2382,12 +2402,13 @@ namespace
 
 void Commander::updateCopyBox()
 {
-    if (transfer == nullptr || copyInBackground) { copyBox = nullptr; return; }
+    FtpJob* fj = ftpJob != nullptr && ftpJob->kind() != FtpJob::Kind::Delete ? ftpJob.get() : nullptr;
+    if ((transfer == nullptr && fj == nullptr) || copyInBackground) { copyBox = nullptr; return; }
     const double el = Time::getMillisecondCounterHiRes() * 0.001 - transferStart;
     if (copyBox == nullptr)
     {
         if (el < 0.4) return;   // kratke kopirovanie bez okna
-        auto* cb = new CopyBox (*transfer);
+        auto* cb = new CopyBox (transfer.get(), transfer != nullptr ? nullptr : fj);
         Component::SafePointer<Commander> sp (this);
         cb->onBackground = [sp] { if (sp == nullptr) return; sp->copyInBackground = true; MessageManager::callAsync ([sp] { if (sp != nullptr) sp->copyBox = nullptr; }); };
         copyBox.reset (cb);
@@ -2395,17 +2416,32 @@ void Commander::updateCopyBox()
         cb->setBounds (getLocalBounds().withSizeKeepingCentre (jmin (560, getWidth() - 40), 236));
     }
     auto* cb = static_cast<CopyBox*> (copyBox.get());
-    String f, t; transfer->currentNames (f, t);
-    cb->from = f; cb->to = t; cb->fileP = transfer->fileProgress(); cb->totalP = transfer->progress();
-    const double speed = el > 0.5 ? (double) transfer->bytesDone() / el : 0.0;
-    String info = copySizeText (transfer->bytesDone()) + " / " + copySizeText (transfer->bytesTotal()) + "   ·   " + String (transfer->currentIndex() + 1) + " / " + String (transfer->count());
-    if (speed > 0) info << "   ·   " << String (speed / (1 << 20), 1) << " MB/s";
-    if (speed > 0 && ! transfer->isPaused())
+    String f, t;
+    int64 bDone = 0, bTotal = 0;
+    int idx = 0, cnt = 0;
+    bool paused = false;
+    if (transfer != nullptr)
     {
-        const int left = roundToInt ((double) (transfer->bytesTotal() - transfer->bytesDone()) / speed);
+        transfer->currentNames (f, t);
+        cb->fileP = transfer->fileProgress(); cb->totalP = transfer->progress();
+        bDone = transfer->bytesDone(); bTotal = transfer->bytesTotal(); idx = transfer->currentIndex(); cnt = transfer->count(); paused = transfer->isPaused();
+    }
+    else
+    {
+        fj->currentNames (f, t);
+        cb->fileP = fj->fileProgress(); cb->totalP = fj->progress();
+        bDone = fj->bytesDone(); bTotal = fj->bytesTotal(); idx = fj->currentIndex(); cnt = jmax (1, fj->count());
+    }
+    cb->from = f; cb->to = t;
+    const double speed = el > 0.5 ? (double) bDone / el : 0.0;
+    String info = copySizeText (bDone) + " / " + copySizeText (bTotal) + "   ·   " + String (idx + 1) + " / " + String (cnt);
+    if (speed > 0) info << "   ·   " << String (speed / (1 << 20), 1) << " MB/s";
+    if (speed > 0 && ! paused)
+    {
+        const int left = roundToInt ((double) (bTotal - bDone) / speed);
         info << tr ("   ·   zostáva ") << (left >= 60 ? String (left / 60) + " min " : String()) << String (left % 60) << " s";
     }
-    if (transfer->isPaused()) info << tr ("   ·   pozastavené");
+    if (paused) info << tr ("   ·   pozastavené");
     cb->info = info;
     cb->repaint();
 }
@@ -2456,6 +2492,7 @@ void Commander::timerCallback()
     {
         if (ftpJob->isDone())
         {
+            copyBox = nullptr;
             auto j = std::move (ftpJob);
             auto d = std::move (ftpDone);
             ftpDone = nullptr;
@@ -2468,6 +2505,7 @@ void Commander::timerCallback()
             message ((k == FtpJob::Kind::Upload ? tr ("Nahrávam na server ") : k == FtpJob::Kind::Download ? tr ("Sťahujem ") : tr ("Mažem na serveri "))
                      + String (ftpJob->currentIndex() + 1) + " / " + String (jmax (1, ftpJob->count()))
                      + " · " + String (roundToInt (ftpJob->progress() * 100.0)) + " %" + tr (" · Esc = zrušiť"));
+            updateCopyBox();
         }
     }
     if (tick % 8 == 4 && ! busy()) checkWatches();
@@ -2584,10 +2622,13 @@ void Commander::deleteSelection()
 
 void Commander::startFtpJob (std::shared_ptr<FtpSession> s, FtpJob::Kind k, std::vector<FtpJob::Item> its, bool move, std::function<void (FtpJob&)> done)
 {
+    const bool bg = autoJob;
+    autoJob = false;
     if (transfer != nullptr || ftpJob != nullptr) { message (tr ("Počkaj, kým sa dokončí prebiehajúci prenos (Esc ho zruší)."), true); return; }
     if (s == nullptr || its.empty()) return;
     ftpJob = std::make_unique<FtpJob> (std::move (s), k, std::move (its), move);
     ftpDone = std::move (done);
+    transferStart = Time::getMillisecondCounterHiRes() * 0.001; copyInBackground = bg;   // okno priebehu uprostred (nie pri automatickom nahrávaní)
     ftpJob->start();
     startTimer (250);
 }

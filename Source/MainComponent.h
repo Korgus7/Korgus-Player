@@ -137,6 +137,7 @@ private:
     IconButton kcNetButton  { Icon::Net,   tr ("Sieť – zariadenia a kamery (druhý klik vráti priečinok)") };
     IconButton kcWifiButton { Icon::Phone, tr ("Prenos z mobilu cez Wi-Fi") };
     IconButton kcDiskButton { Icon::Disk,  tr ("Prehľad diskov") };
+    IconButton kcSwapButton { Icon::Swap,  tr ("Vymeniť ľavý a pravý panel (Ctrl+U)") };
     // rychle priecinky v hornej liste (Stiahnute, Hudba… a vlastne), vyber fajkou
     IconButton placesButton { Icon::Places, tr ("Rýchle priečinky – vyber, ktoré sa ukážu v lište") };
     struct PlaceButton : IconButton

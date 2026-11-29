@@ -68,6 +68,10 @@ public:
     int currentIndex() const { return current; }
     int count() const { return numFiles; }
     int completedCount() const { return completed; }
+    int64 bytesDone() const { return done.load(); }
+    int64 bytesTotal() const { return total.load(); }
+    double fileProgress() const { const auto s = curSize.load(); return s > 0 ? jlimit (0.0, 1.0, (double) (done.load() - fileStart.load()) / (double) s) : 0.0; }
+    void currentNames (String& from, String& to) const { const ScopedLock sl (nameLock); from = curFrom; to = curTo; }
     bool wasCancelled() const { return cancelled; }
     String error;
 
@@ -85,6 +89,10 @@ private:
     std::atomic<int64> total { 0 }, done { 0 };
     std::atomic<int> current { 0 }, numFiles { 0 }, completed { 0 };
     std::atomic<bool> cancelled { false }, finished { false };
+    std::atomic<int64> fileStart { 0 }, curSize { 0 };
+    CriticalSection nameLock;
+    String curFrom, curTo;
+    void setCurrent (const String& f, const String& t, int64 size) { const ScopedLock sl (nameLock); curFrom = f; curTo = t; fileStart = done.load(); curSize = size; }
 };
 
 namespace ftpstore
