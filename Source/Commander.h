@@ -201,6 +201,7 @@ private:
     Time folderTime;
     std::map<String, File> lastPerDrive;  // posledný priečinok na každom disku
     Array<File> drives;
+    std::vector<int> driveKinds;          // pre každý disk: 0 bežný, 1 USB, 2 CD, 3 sieť (netwin::driveKind)
     ScrollBar scroll { true };
     std::unique_ptr<TextEditor> renameEd;
     bool dropHover = false;
@@ -239,6 +240,9 @@ private:
     static constexpr int driveH = 26, pathH = 22, headH = 20, footH = 20;
 public:
     int rowH = 20;                        // podľa veľkosti písma (Vzhľad)
+    const Array<File>& driveList() const { return drives; }
+    bool isUsb (const File& d) const { const int i = drives.indexOf (d); return i >= 0 && i < (int) driveKinds.size() && driveKinds[(size_t) i] == 1; }
+    void refreshDrives();
 private:
     static constexpr int tabH = 22;
     int topOff() const { return tabs.size() > 1 ? tabH : 0; }
@@ -268,7 +272,6 @@ private:
     void toggleMark (int i);
     bool isMarked (int i) const { return i >= 0 && i < (int) entries.size() && ! entries[(size_t) i].up && marked.count (entries[(size_t) i].name) > 0; }
     void contextMenu();
-    void refreshDrives();
 };
 
 // Korgus Commander: dva panely a lišta F3–F8 (ovládanie ako v Total Commanderi)
@@ -357,7 +360,9 @@ public:
     void openNet();
     void showFile (const File& f);        // otvoriť priečinok súboru a označiť ho (napr. prijatý z mobilu)
     void toggleNet();
-    void swapPanels();                    // vymeniť ľavý a pravý panel (Ctrl+U, šípky v hornej lište)                     // tlačidlo Sieť v hornej lište: zapnúť / späť do priečinka
+    void swapPanels();
+    void zoom (int dir);
+    void ejectDrive (const File& root);   // bezpečne odpojiť USB disk                  // veľkosť písma v paneloch: +1 / −1, 0 = normálna                    // vymeniť ľavý a pravý panel (Ctrl+U, šípky v hornej lište)                     // tlačidlo Sieť v hornej lište: zapnúť / späť do priečinka
     std::function<void()> onNetState;
     std::function<void (int)> onAppearance;   // 1 tmava, 2 svetla, 3 slovensky, 4 anglicky (ako v Playeri)     // zmena (pre zvýraznenie tlačidla Sieť)
     NetEngine& netEngine();

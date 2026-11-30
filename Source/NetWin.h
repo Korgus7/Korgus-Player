@@ -15,4 +15,6 @@ namespace kp::netwin
     std::vector<std::string> localIPv4();                   // adresy tohto PC
     bool runElevated (const std::string& exe, const std::string& args, int waitMs);   // so suhlasom spravcu (UAC), true = skoncilo s kodom 0
     double processAgeMs();                                  // ako dlho uz bezi tento proces (na meranie startu)
+    int driveKind (char letter);                            // 0 bezny disk, 1 USB / vymenitelny, 2 CD/DVD, 3 sietovy
+    int ejectDrive (char letter);                           // bezpecne odpojit USB: 0 hotovo, 1 zariadenie sa nenaslo, 2 pouziva ho iny program
 }

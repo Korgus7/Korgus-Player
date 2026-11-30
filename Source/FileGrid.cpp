@@ -230,8 +230,10 @@ void FileGrid::finishEntries (bool sameFolder, const File& toSelect)
     marked.assign (entries.size(), 0);
     anchor = -1;
 
-    // režim podľa obsahu: zvuky = zoznam, obrázky a videá = mriežka
-    if (! sameFolder)
+    // režim: ručne zvolený pre tento priečinok, inak podľa obsahu (zvuky = zoznam, obrázky a videá = mriežka)
+    if (const auto um = userModes.find (folder.getFullPathName().toLowerCase()); ! sameFolder && um != userModes.end())
+        setMode (um->second == 1 ? Mode::List : Mode::Grid);
+    else if (! sameFolder)
     {
         int files = 0, sounds = 0, visuals = 0;
         for (auto& e : entries)
@@ -796,6 +798,13 @@ void FileGrid::paintCell (Graphics& g, int index, Rectangle<int> r)
     else
         paintIcon (g, e, area, false);
 
+    if (sel)
+    {
+        // vybratý súbor: zreteľný svetlý rám (náhľad inak prekryje skoro celú farbu dlaždice)
+        const bool focus = hasKeyboardFocus (true);
+        g.setColour (col::selText.withAlpha (focus ? 0.9f : 0.5f));
+        g.drawRoundedRectangle (rf.reduced (1.0f), radius, focus ? 2.5f : 1.5f);
+    }
     g.setColour (sel ? col::selText : col::text);
     g.setFont (FontOptions (nameFontSize()));
     g.drawFittedText (e.name, r.reduced (6, 0).removeFromBottom (nameH).withTrimmedBottom (4), Justification::centred, 2, 1.0f);

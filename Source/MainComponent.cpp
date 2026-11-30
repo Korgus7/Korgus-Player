@@ -261,6 +261,8 @@ MainComponent::MainComponent (const String& commandLine)
     };
 
     tree.onFolderSelected = [this] (const File& f) { openFolderIn (activeGrid(), f); };
+    tree.setFontSize ((float) settings().getDoubleValue ("treeFont", 13.5));
+    tree.onFontSizeChanged = [this] (float f) { settings().setValue ("treeFont", (double) f); };
     {
         Array<File> favs;
         for (auto& p : StringArray::fromLines (settings().getValue ("favorites")))
@@ -287,7 +289,23 @@ MainComponent::MainComponent (const String& commandLine)
         else if (k == Kind::Video && VideoView::isAvailable()) openVideoFullscreen();
         else f.startAsProcess();
     };
-    grid.onModeChanged = [this] { updateViewButton(); updateSizeSlider(); };
+    grid.setMode (settings().getIntValue ("gridMode", 0) == 1 ? FileGrid::Mode::List : FileGrid::Mode::Grid);   // zobrazenie (kocky / zoznam) z minula
+    // ručne zvolené zobrazenie pre jednotlivé priečinky („1|C:\Hudba“ na riadok)
+    for (auto& l : StringArray::fromLines (settings().getValue ("folderModes")))
+        if (l.length() > 2 && l[1] == '|') grid.userModes[l.substring (2)] = l[0] == '1' ? 1 : 0;
+    grid.onUserModeChanged = [this]
+    {
+        StringArray lines;
+        for (auto& [k, v] : grid.userModes) lines.add (String (v) + "|" + k);
+        while (lines.size() > 300) lines.remove (0);
+        settings().setValue ("folderModes", lines.joinIntoString ("\n"));
+    };
+    grid.onModeChanged = [this]
+    {
+        settings().setValue ("gridMode", grid.getMode() == FileGrid::Mode::List ? 1 : 0);
+        updateViewButton();
+        updateSizeSlider();
+    };
     grid.onMarksChanged = [this] { updateFolderInfo(); };
     grid.setMetaStore (&meta);
     preview.setMetaStore (&meta);

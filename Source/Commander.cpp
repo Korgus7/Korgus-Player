@@ -1,4 +1,5 @@
 #include "Commander.h"
+#include "NetWin.h"
 
 #if JUCE_WINDOWS
 extern "C" __declspec(dllimport) unsigned long __stdcall GetFileAttributesW (const wchar_t*);
@@ -68,6 +69,21 @@ namespace
         g.setColour (c);
         g.drawRoundedRectangle (b, 2.0f, 1.2f);
         g.fillEllipse (Rectangle<float> (2.6f, 2.6f).withCentre ({ b.getRight() - 3.5f, b.getCentreY() }));
+    }
+
+    // USB kľúč: konektor vľavo, telo vpravo
+    void drawUsbIcon (Graphics& g, Rectangle<float> r, Colour c)
+    {
+        auto b = r.withSizeKeepingCentre (r.getWidth(), r.getHeight() * 0.5f);
+        auto conn = b.withWidth (b.getWidth() * 0.34f).reduced (0.0f, b.getHeight() * 0.2f);
+        auto body = b.withTrimmedLeft (b.getWidth() * 0.32f);
+        g.setColour (c);
+        g.drawRect (conn, 1.1f);
+        g.fillRect (conn.reduced (conn.getWidth() * 0.3f, conn.getHeight() * 0.32f));
+        g.setColour (c.withAlpha (0.25f));
+        g.fillRoundedRectangle (body, 2.0f);
+        g.setColour (c);
+        g.drawRoundedRectangle (body, 2.0f, 1.2f);
     }
 
     void drawFolderIcon (Graphics& g, Rectangle<float> r, Colour c)
@@ -255,7 +271,13 @@ void CmdPanel::refreshDrives()
     File::findFileSystemRoots (roots);
     for (auto& r : roots)
         if (r.isDirectory()) now.add (r);
-    if (now != drives) { drives = now; repaint(); }
+    if (now != drives)
+    {
+        drives = now;
+        driveKinds.clear();
+        for (auto& d : drives) driveKinds.push_back (netwin::driveKind ((char) d.getFullPathName()[0]));
+        repaint();
+    }
 }
 
 int CmdPanel::rowAt (Point<int> p) const
@@ -1112,7 +1134,8 @@ void CmdPanel::paint (Graphics& g)
         }
         else
         {
-            drawDriveIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), col::text);
+            if (isUsb (d)) drawUsbIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), col::text);
+            else drawDriveIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), col::text);
             g.drawText (d.getFullPathName().upToFirstOccurrenceOf (":", false, false).toLowerCase(),
                         r.withTrimmedLeft (22), Justification::centredLeft, false);
         }
@@ -1239,8 +1262,8 @@ void CmdPanel::paint (Graphics& g)
                 }
                 if (mk) { g.setColour (owner.markColour); g.drawRoundedRectangle (cell.toFloat().reduced (1.0f), 3.0f, 2.0f); }
                 g.setColour (mk ? owner.markColour : (i == cursor && active ? col::selText : col::text));
-                g.setFont (FontOptions (12.5f, mk ? Font::bold : Font::plain));
-                g.drawText (e.name, cell.removeFromBottom (20).reduced (2, 0), Justification::centred, true);
+                g.setFont (FontOptions (owner.fontSize - 1.0f, mk ? Font::bold : Font::plain));
+                g.drawText (e.name, cell.removeFromBottom (roundToInt (owner.fontSize + 7.0f)).reduced (2, 0), Justification::centred, true);
                 continue;
             }
             if (i == cursor)
@@ -1361,6 +1384,13 @@ bool CmdPanel::keyPressed (const KeyPress& key)
         qsearch = {};
         repaint();
     }
+    // Ctrl + / Ctrl − / Ctrl 0: väčšie / menšie / normálne písmo (aj Ctrl + koliesko)
+    if (mods.isCtrlDown() && ! mods.isAltDown())
+    {
+        if (k == '+' || k == '=' || k == KeyPress::numberPadAdd) { owner.zoom (1); return true; }
+        if (k == '-' || k == '_' || k == KeyPress::numberPadSubtract) { owner.zoom (-1); return true; }
+        if (k == '0' || k == KeyPress::numberPad0) { owner.zoom (0); return true; }
+    }
     // * + - (numericka klavesnica): oznacit / odznacit vsetko, oznacit / odznacit podla masky; Windows ich posiela ako znak
     if ((ch == '*' || ch == '+' || ch == '-') && ! mods.isCtrlDown() && ! mods.isAltDown() && owner.cmdLine.isEmpty())
     {
@@ -1438,6 +1468,27 @@ void CmdPanel::mouseDown (const MouseEvent& e)
                 if (kind == 4) { owner.setActive (*this); setNet(); return; }
                 if (kind == 2) { if (ftp == nullptr && keep != nullptr) setRemote (keep, keepDir); return; }
                 if (kind == 1) { if (ftp != nullptr) setRemote (ftp, "/"); else setFolder (Transfer::rootOf (folder)); return; }
+                if (e.mods.isRightButtonDown() && isUsb (d))
+                {
+                    // USB: otvoriť / bezpečne odpojiť
+                    PopupMenu m;
+                    const auto letter = d.getFullPathName().upToFirstOccurrenceOf (":", false, false).toLowerCase();
+                    const auto label = d.getVolumeLabel();
+                    m.addSectionHeader (letter + ":" + (label.isNotEmpty() ? "  " + label : String()));
+                    m.addItem (1, tr ("Otvoriť"));
+                    m.addItem (2, tr ("Vysunúť (bezpečne odpojiť)"));
+                    m.addSeparator();
+                    m.addItem (3, tr ("Všetky disky…"));
+                    Component::SafePointer<CmdPanel> sp (this);
+                    m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (r)), [sp, d] (int res)
+                    {
+                        if (sp == nullptr) return;
+                        if (res == 1) { const auto last = sp->lastPerDrive[d.getFullPathName().toLowerCase()]; sp->setFolder (last.isDirectory() ? last : d); }
+                        if (res == 2) sp->owner.ejectDrive (d);
+                        if (res == 3) sp->showDriveMenu();
+                    });
+                    return;
+                }
                 if (e.mods.isRightButtonDown()) { showDriveMenu(); return; }
                 const auto last = lastPerDrive[d.getFullPathName().toLowerCase()];
                 setFolder (last.isDirectory() ? last : d);
@@ -1625,8 +1676,9 @@ void CmdPanel::mouseDoubleClick (const MouseEvent& e)
     if (e.mods.isLeftButtonDown() && rowAt (e.getPosition()) >= 0) openCurrent();
 }
 
-void CmdPanel::mouseWheelMove (const MouseEvent&, const MouseWheelDetails& w)
+void CmdPanel::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
 {
+    if (e.mods.isCtrlDown()) { if (w.deltaY != 0) owner.zoom (w.deltaY > 0 ? 1 : -1); return; }   // Ctrl + koliesko = veľkosť písma
     int step = w.deltaY > 0 ? -jmax (1, roundToInt (w.deltaY * 12)) : jmax (1, roundToInt (-w.deltaY * 12));
     if (thumbs) step = (step > 0 ? 1 : -1) * gridCols();
     top = jlimit (0, jmax (0, (int) entries.size() - visibleRows()), top + step);
@@ -1916,6 +1968,42 @@ void Commander::setActive (CmdPanel& p)
     resized();
     repaint (0, getHeight() - fbarH - msgH - cmdH, getWidth(), cmdH);
     updateNetDetail();
+}
+
+void Commander::ejectDrive (const File& root)
+{
+    if (busy()) { message (tr ("Najprv počkaj, kým skončí kopírovanie."), true); return; }
+    const auto letter = root.getFullPathName().upToFirstOccurrenceOf (":", false, false);
+    // panely na tom disku presunúť inam, aby ho program sám nedržal
+    File other;
+    for (auto& d : left.driveList()) if (! sameFile (d, root) && ! left.isUsb (d)) { other = d; break; }
+    if (other == File()) other = File::getSpecialLocation (File::userHomeDirectory);
+    for (auto* p : { &left, &right })
+        if (! p->isVirtual() && sameFile (Transfer::rootOf (p->getFolder()), root)) p->setFolder (other);
+    message (tr ("Odpájam ") + letter.toLowerCase() + String::fromUTF8 (":\xe2\x80\xa6"));
+    Component::SafePointer<Commander> sp (this);
+    Thread::launch ([sp, letter]
+    {
+        Thread::sleep (300);   // nech sa zatvoria súbory po prepnutí panelov
+        const int r = netwin::ejectDrive ((char) letter[0]);
+        MessageManager::callAsync ([sp, letter, r]
+        {
+            if (sp == nullptr) return;
+            sp->left.refreshDrives();
+            sp->right.refreshDrives();
+            if (r == 0) sp->message (tr ("Disk ") + letter.toLowerCase() + tr (": je bezpečne odpojený – môžeš ho vytiahnuť."));
+            else if (r == 2) sp->message (tr ("Disk ") + letter.toLowerCase() + tr (": sa nedá vysunúť – používa ho iný program. Zatvor ho a skús znova."), true);
+            else sp->message (tr ("Disk ") + letter.toLowerCase() + tr (": sa nepodarilo vysunúť."), true);
+        });
+    });
+}
+
+void Commander::zoom (int dir)
+{
+    fontSize = dir == 0 ? 13.5f : jlimit (10.0f, 30.0f, fontSize + (float) dir);
+    settings.setValue ("kcFont", (double) fontSize);
+    applyLook();
+    message (tr ("Veľkosť písma: ") + String (roundToInt (fontSize * 10.0f) / 10.0f) + tr ("   (Ctrl + koliesko, Ctrl 0 = normálne)"));
 }
 
 void Commander::applyLook()

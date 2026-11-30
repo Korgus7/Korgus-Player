@@ -20,7 +20,7 @@ public:
 
     bool mightContainSubItems() override { return ! loaded || getNumSubItems() > 0; }
     String getUniqueName() const override { return (isSpecial ? "*" : "") + file.getFullPathName(); }
-    int getItemHeight() const override { return 22; }
+    int getItemHeight() const override { return roundToInt (owner.fontSize + 8.5f); }
 
     void itemOpennessChanged (bool isNowOpen) override
     {
@@ -59,16 +59,18 @@ public:
             g.setColour (col::accent);
             g.fillRoundedRectangle (Rectangle<float> (0, 1, (float) w, (float) h - 2), radius);
         }
-        // malý symbol priečinka / disku
-        auto icon = Rectangle<float> (4, (float) h * 0.5f - 6, 15, 12);
+        // malý symbol priečinka / disku (rastie s písmom)
+        const float k = owner.fontSize / 13.5f;
+        const int tx = roundToInt (25.0f * k);
+        auto icon = Rectangle<float> (4, (float) h * 0.5f - 6.0f * k, 15.0f * k, 12.0f * k);
         if (isFavourite)
         {
             g.setColour (col::gold);
-            g.setFont (FontOptions (14.0f));
+            g.setFont (FontOptions (owner.fontSize + 0.5f));
             g.drawText (tr ("★"), icon.toNearestInt().expanded (2), Justification::centred, false);
             g.setColour (isSelected() ? col::selText : col::text);
-            g.setFont (FontOptions (13.5f));
-            g.drawText (name, 25, 0, w - 27, h, Justification::centredLeft, true);
+            g.setFont (FontOptions (owner.fontSize));
+            g.drawText (name, tx, 0, w - tx - 2, h, Justification::centredLeft, true);
             return;
         }
         g.setColour (isSpecial ? col::gold.withAlpha (0.85f) : kindColour (Kind::Folder));
@@ -77,11 +79,11 @@ public:
         else
         {
             g.fillRoundedRectangle (icon.withTrimmedTop (2), 2.0f);
-            g.fillRoundedRectangle (icon.withWidth (7).withHeight (4), 1.5f);
+            g.fillRoundedRectangle (icon.withWidth (7.0f * k).withHeight (4.0f * k), 1.5f);
         }
         g.setColour (isSelected() ? col::selText : col::text);
-        g.setFont (FontOptions (13.5f));
-        g.drawText (name, 25, 0, w - 27, h, Justification::centredLeft, true);
+        g.setFont (FontOptions (owner.fontSize));
+        g.drawText (name, tx, 0, w - tx - 2, h, Justification::centredLeft, true);
     }
 
 private:
@@ -112,8 +114,45 @@ FolderTree::FolderTree()
     tree.setColour (TreeView::backgroundColourId, col::panel);
     tree.setColour (TreeView::linesColourId, col::line);
     addAndMakeVisible (tree);
+    tree.addMouseListener (this, true);   // Ctrl + koliesko nad stromom = veľkosť písma
+    tree.addKeyListener (this);
 
     rebuildRoot();
+}
+
+void FolderTree::setFontSize (float f)
+{
+    fontSize = jlimit (10.0f, 30.0f, f);
+    tree.setIndentSize (roundToInt (14.0f * fontSize / 13.5f));
+    if (root != nullptr) root->treeHasChanged();
+    tree.repaint();
+}
+
+void FolderTree::zoom (int dir)
+{
+    setFontSize (dir == 0 ? 13.5f : fontSize + (float) dir);
+    if (onFontSizeChanged) onFontSizeChanged (fontSize);
+    Component::SafePointer<FolderTree> sp (this);
+    MessageManager::callAsync ([sp]
+    {
+        if (sp == nullptr) return;
+        if (auto* it = sp->tree.getSelectedItem (0)) sp->tree.scrollToKeepItemVisible (it);   // vybraný priečinok ostane na očiach
+    });
+}
+
+void FolderTree::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
+{
+    if (e.mods.isCtrlDown() && w.deltaY != 0) zoom (w.deltaY > 0 ? 1 : -1);
+}
+
+bool FolderTree::keyPressed (const KeyPress& key, Component*)
+{
+    if (! key.getModifiers().isCtrlDown() || key.getModifiers().isAltDown()) return false;
+    const int k = key.getKeyCode();
+    if (k == '+' || k == '=' || k == KeyPress::numberPadAdd) { zoom (1); return true; }
+    if (k == '-' || k == '_' || k == KeyPress::numberPadSubtract) { zoom (-1); return true; }
+    if (k == '0' || k == KeyPress::numberPad0) { zoom (0); return true; }
+    return false;
 }
 
 void FolderTree::rebuildRoot()
@@ -240,6 +279,8 @@ void FolderTree::showItemMenu (const File& f)
 
 FolderTree::~FolderTree()
 {
+    tree.removeMouseListener (this);
+    tree.removeKeyListener (this);
     tree.setRootItem (nullptr);
 }
 

@@ -14,6 +14,10 @@
  #include <icmpapi.h>
  #include <lm.h>
  #include <shellapi.h>
+ #include <winioctl.h>
+ #include <setupapi.h>
+ #include <cfgmgr32.h>
+ #include <vector>
  #include <mutex>
 #else
  #include <arpa/inet.h>
@@ -197,8 +201,85 @@ double processAgeMs()
     const auto t = [] (const FILETIME& f) { return ((unsigned long long) f.dwHighDateTime << 32) | f.dwLowDateTime; };
     return (double) (t (now) - t (c)) / 10000.0;
 }
+int driveKind (char letter)
+{
+    const wchar_t root[] = { (wchar_t) letter, L':', L'\\', 0 };
+    const UINT t = GetDriveTypeW (root);
+    if (t == DRIVE_REMOVABLE) return 1;
+    if (t == DRIVE_CDROM) return 2;
+    if (t == DRIVE_REMOTE) return 3;
+    if (t != DRIVE_FIXED) return 0;
+    // externý USB disk sa hlási ako pevný – rozhoduje zbernica
+    const wchar_t vol[] = { L'\\', L'\\', L'.', L'\\', (wchar_t) letter, L':', 0 };
+    HANDLE h = CreateFileW (vol, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    STORAGE_PROPERTY_QUERY q {};
+    q.PropertyId = StorageDeviceProperty;
+    q.QueryType = PropertyStandardQuery;
+    BYTE buf[1024] {};
+    DWORD got = 0;
+    int kind = 0;
+    if (DeviceIoControl (h, IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof (q), buf, sizeof (buf), &got, nullptr)
+        && got >= sizeof (STORAGE_DEVICE_DESCRIPTOR) && ((STORAGE_DEVICE_DESCRIPTOR*) buf)->BusType == BusTypeUsb)
+        kind = 1;
+    CloseHandle (h);
+    return kind;
+}
+
+int ejectDrive (char letter)
+{
+    static const GUID diskGuid = { 0x53f56307, 0xb6bf, 0x11d0, { 0x94, 0xf2, 0x00, 0xa0, 0xc9, 0x1e, 0xfb, 0x8b } };   // GUID_DEVINTERFACE_DISK
+    const wchar_t vol[] = { L'\\', L'\\', L'.', L'\\', (wchar_t) letter, L':', 0 };
+    HANDLE h = CreateFileW (vol, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return 1;
+    STORAGE_DEVICE_NUMBER sdn {};
+    DWORD got = 0;
+    const BOOL ok = DeviceIoControl (h, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &sdn, sizeof (sdn), &got, nullptr);
+    CloseHandle (h);
+    if (! ok) return 1;
+    // disk s tým istým číslom → jeho rodič (USB zariadenie) sa odpojí
+    HDEVINFO di = SetupDiGetClassDevsW (&diskGuid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+    if (di == INVALID_HANDLE_VALUE) return 1;
+    DEVINST inst = 0;
+    for (DWORD i = 0; inst == 0; ++i)
+    {
+        SP_DEVICE_INTERFACE_DATA ifd {};
+        ifd.cbSize = sizeof (ifd);
+        if (! SetupDiEnumDeviceInterfaces (di, nullptr, &diskGuid, i, &ifd)) break;
+        DWORD need = 0;
+        SetupDiGetDeviceInterfaceDetailW (di, &ifd, nullptr, 0, &need, nullptr);
+        if (need == 0) continue;
+        std::vector<BYTE> b (need);
+        auto* det = (SP_DEVICE_INTERFACE_DETAIL_DATA_W*) b.data();
+        det->cbSize = sizeof (SP_DEVICE_INTERFACE_DETAIL_DATA_W);
+        SP_DEVINFO_DATA dd {};
+        dd.cbSize = sizeof (dd);
+        if (! SetupDiGetDeviceInterfaceDetailW (di, &ifd, det, need, nullptr, &dd)) continue;
+        HANDLE hd = CreateFileW (det->DevicePath, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (hd == INVALID_HANDLE_VALUE) continue;
+        STORAGE_DEVICE_NUMBER n2 {};
+        if (DeviceIoControl (hd, IOCTL_STORAGE_GET_DEVICE_NUMBER, nullptr, 0, &n2, sizeof (n2), &got, nullptr)
+            && n2.DeviceNumber == sdn.DeviceNumber && n2.DeviceType == sdn.DeviceType)
+            inst = dd.DevInst;
+        CloseHandle (hd);
+    }
+    SetupDiDestroyDeviceInfoList (di);
+    if (inst == 0) return 1;
+    DEVINST parent = 0;
+    if (CM_Get_Parent (&parent, inst, 0) != CR_SUCCESS) parent = inst;
+    for (int t = 0; t < 3; ++t)
+    {
+        PNP_VETO_TYPE veto = PNP_VetoTypeUnknown;
+        wchar_t name[MAX_PATH] {};
+        if (CM_Request_Device_EjectW (parent, &veto, name, MAX_PATH, 0) == CR_SUCCESS && veto == PNP_VetoTypeUnknown) return 0;
+        Sleep (400);
+    }
+    return 2;
+}
 #else
 bool runElevated (const std::string&, const std::string&, int) { return false; }
 double processAgeMs() { return 0; }
+int driveKind (char) { return 0; }
+int ejectDrive (char) { return 1; }
 #endif
 }

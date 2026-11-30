@@ -9,6 +9,16 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Veľkosť písma: ", "Font size: " },
+        { "   (Ctrl + koliesko, Ctrl 0 = normálne)", "   (Ctrl + wheel, Ctrl 0 = normal)" },
+        { "Vysunúť (bezpečne odpojiť)", "Eject (safely remove)" },
+        { "Všetky disky…", "All drives…" },
+        { "Najprv počkaj, kým skončí kopírovanie.", "Wait until copying finishes first." },
+        { "Odpájam ", "Ejecting " },
+        { "Disk ", "Drive " },
+        { ": je bezpečne odpojený – môžeš ho vytiahnuť.", ": is safely removed – you can unplug it." },
+        { ": sa nedá vysunúť – používa ho iný program. Zatvor ho a skús znova.", ": can't be ejected – another program is using it. Close it and try again." },
+        { ": sa nepodarilo vysunúť.", ": could not be ejected." },
         { "Vymeniť", "Swap" },
         { "Vymeniť ľavý a pravý panel (Ctrl+U)", "Swap the left and right panel (Ctrl+U)" },
         { "Panel so serverom, archívom alebo sieťou sa vymeniť nedá.", "A panel with a server, archive or network can't be swapped." },

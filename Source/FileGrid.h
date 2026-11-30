@@ -53,7 +53,15 @@ public:
 
     Mode getMode() const { return mode; }
     void setMode (Mode m);
-    void toggleMode() { setMode (mode == Mode::Grid ? Mode::List : Mode::Grid); }
+    // prepnutie používateľom: zapamätá sa pre tento priečinok (inak sa režim volí podľa obsahu)
+    void toggleMode()
+    {
+        setMode (mode == Mode::Grid ? Mode::List : Mode::Grid);
+        if (folder != File()) userModes[folder.getFullPathName().toLowerCase()] = mode == Mode::List ? 1 : 0;
+        if (onUserModeChanged) onUserModeChanged();
+    }
+    std::map<String, int> userModes;          // priečinok → 0 kocky / 1 zoznam (zvolené ručne)
+    std::function<void()> onUserModeChanged;
     // veľkosť náhľadov v mriežke (šírka bunky) a riadkov v zozname (výška), v pixeloch
     void setThumbWidth (int px);
     void setRowHeight (int px);
