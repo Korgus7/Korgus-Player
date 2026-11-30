@@ -49,6 +49,54 @@ void run (const String& commandLine, const File& dir)
 }
 }
 
+namespace kp::winshell
+{
+void terminal (const File& dir, bool powershell, bool admin)
+{
+   #if JUCE_WINDOWS
+    const String d = dir.getFullPathName();
+    String params;
+    if (admin)   // „ako správca“ ignoruje pracovný priečinok – prejsť doň príkazom
+        params = powershell ? "-NoExit -Command \"Set-Location -LiteralPath '" + d.replace ("'", "''") + "'\""
+                            : "/k cd /d \"" + d + "\"";
+    SHELLEXECUTEINFOW sei {};
+    sei.cbSize = sizeof (sei);
+    sei.lpVerb = admin ? L"runas" : L"open";
+    sei.lpFile = powershell ? L"powershell.exe" : L"cmd.exe";
+    sei.lpParameters = params.isNotEmpty() ? params.toWideCharPointer() : nullptr;
+    sei.lpDirectory = d.toWideCharPointer();
+    sei.nShow = SW_SHOWNORMAL;
+    ShellExecuteExW (&sei);
+   #else
+    juce::ignoreUnused (dir, powershell, admin);
+   #endif
+}
+
+int getAttributes (const File& f)
+{
+   #if JUCE_WINDOWS
+    const DWORD a = GetFileAttributesW (f.getFullPathName().toWideCharPointer());
+    return a == INVALID_FILE_ATTRIBUTES ? -1 : (int) (a & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE));
+   #else
+    return f.exists() ? (f.hasWriteAccess() ? 0 : 1) | (f.getFileName().startsWithChar ('.') ? 2 : 0) : -1;
+   #endif
+}
+
+bool setAttributes (const File& f, int attrs)
+{
+   #if JUCE_WINDOWS
+    DWORD a = GetFileAttributesW (f.getFullPathName().toWideCharPointer());
+    if (a == INVALID_FILE_ATTRIBUTES) return false;
+    a &= ~(DWORD) (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_NORMAL);
+    a |= (DWORD) attrs & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE);
+    if (a == 0) a = FILE_ATTRIBUTE_NORMAL;
+    return SetFileAttributesW (f.getFullPathName().toWideCharPointer(), a) != 0;
+   #else
+    return f.setReadOnly ((attrs & 1) != 0);
+   #endif
+}
+}
+
 namespace kp::archive
 {
 namespace

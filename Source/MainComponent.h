@@ -138,6 +138,15 @@ private:
     IconButton kcWifiButton { Icon::Phone, tr ("Prenos z mobilu cez Wi-Fi") };
     IconButton kcDiskButton { Icon::Disk,  tr ("Prehľad diskov") };
     IconButton kcSwapButton { Icon::Swap,  tr ("Vymeniť ľavý a pravý panel (Ctrl+U)") };
+    // CMD / PowerShell v priečinku aktívneho panelu; pravé tlačidlo = ako správca
+    struct TermButton : IconButton
+    {
+        using IconButton::IconButton;
+        std::function<void()> onRight;
+        void mouseDown (const MouseEvent& e) override { if (e.mods.isPopupMenu()) { if (onRight) onRight(); return; } IconButton::mouseDown (e); }
+    };
+    TermButton kcCmdButton   { Icon::Terminal, tr ("Príkazový riadok (CMD) v tomto priečinku – pravé tlačidlo: ako správca") };
+    TermButton kcShellButton { Icon::Shell,    tr ("PowerShell v tomto priečinku – pravé tlačidlo: ako správca") };
     // rychle priecinky v hornej liste (Stiahnute, Hudba… a vlastne), vyber fajkou
     IconButton placesButton { Icon::Places, tr ("Rýchle priečinky – vyber, ktoré sa ukážu v lište") };
     struct PlaceButton : IconButton

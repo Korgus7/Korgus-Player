@@ -7,6 +7,7 @@
 #include "NetScanner.h"
 #include <set>
 #include <map>
+#include <deque>
 
 namespace kp
 {
@@ -133,6 +134,7 @@ public:
     const Entry* currentEntry() const;
     bool hasName (const String& n) const;
     String displayPath() const;
+    String displayPathRaw() const;
 
     // archív ako priečinok
     bool isArchive() const { return arc != File(); }
@@ -146,6 +148,14 @@ public:
     bool isNetHostList() const { return net && netIp.isEmpty(); }
     void setNet (const String& hostIp = {});
     const String& netHost() const { return netIp; }
+
+    // história priečinkov (Alt+← / Alt+→ / Alt+↓)
+    void goBack();
+    void goForward();
+    void historyMenu();
+    // filter zobrazenia (Ctrl+F12 / Ctrl+F10): len súbory podľa masky alebo textu, priečinky ostanú
+    const String& getFilter() const { return filter; }
+    void setFilter (const String& f);
     void fillNet();
     int netHostIndex() const;
 
@@ -201,7 +211,11 @@ private:
     Time folderTime;
     std::map<String, File> lastPerDrive;  // posledný priečinok na každom disku
     Array<File> drives;
-    std::vector<int> driveKinds;          // pre každý disk: 0 bežný, 1 USB, 2 CD, 3 sieť (netwin::driveKind)
+    std::vector<int> driveKinds;
+    Array<File> histBack, histFwd;
+    bool histNav = false;
+    String filter;
+    bool passesFilter (const String& name) const;          // pre každý disk: 0 bežný, 1 USB, 2 CD, 3 sieť (netwin::driveKind)
     ScrollBar scroll { true };
     std::unique_ptr<TextEditor> renameEd;
     bool dropHover = false;
@@ -306,13 +320,17 @@ public:
     void droppedFromOutside (const Array<File>& files, const File& target, CmdPanel& to);
     void message (const String& m, bool error = false);
     void dialog (const String& title, const String& text, const String* edit, const StringArray& buttons,
-                 std::function<void (int, String)> done);
+                 std::function<void (int, String)> done,
+                 std::function<void (AlertWindow&)> setup = nullptr, std::function<void (int, AlertWindow&)> doneW = nullptr);
     void openFile (const File& f);
     void viewCurrent();
     void editCurrent();
     void copyOrMove (bool move);
     void makeFolder();
     void deleteSelection();
+    bool uiBusy() const { return listWin != nullptr || task != nullptr || dialogWin != nullptr || ftpMgr != nullptr; }
+    std::deque<std::function<void()>> pending;   // front kopírovania – spustí sa po aktuálnom prenose
+    void runQueued();
     bool busy() const { return listWin != nullptr || transfer != nullptr || ftpJob != nullptr || task != nullptr || dialogWin != nullptr || ftpMgr != nullptr; }
     void fetchArchive (const CmdPanel::Entry& e, const File& arcFile, bool view);
     void packZip();                       // Alt+F5
@@ -335,7 +353,7 @@ public:
     // vzhľad a správanie (menu pod ozubeným kolieskom)
     float fontSize = 13.5f;
     Colour markColour { 0xffe5605a };
-    bool showExtCol = true, showSizeCol = true, showDateCol = true, quickLetters = false;
+    bool showExtCol = true, showSizeCol = true, showDateCol = true, quickLetters = false, showCmdLine = true;
     int colW[3] = { 56, 100, 118 };       // šírky stĺpcov Prípona, Veľkosť, Dátum (ťahaním v hlavičke)
     void applyLook();
     int thumbSide = 110;
@@ -362,7 +380,13 @@ public:
     void toggleNet();
     void swapPanels();
     void zoom (int dir);
-    void ejectDrive (const File& root);   // bezpečne odpojiť USB disk                  // veľkosť písma v paneloch: +1 / −1, 0 = normálna                    // vymeniť ľavý a pravý panel (Ctrl+U, šípky v hornej lište)                     // tlačidlo Sieť v hornej lište: zapnúť / späť do priečinka
+    void ejectDrive (const File& root);   // bezpečne odpojiť USB disk
+    void filterDialog();                  // Ctrl+F12: filter zobrazenia v aktívnom paneli
+    void checksums (bool sha);            // kontrolné súčty označených súborov (SHA256 / MD5)
+    void verifyChecksums();               // overiť podľa súboru .sha256 / .md5 pod kurzorom
+    void attributesDialog();              // atribúty a dátum označených súborov
+    void openTerminal (bool powershell, bool admin);   // CMD / PowerShell v priečinku aktívneho panelu
+    int queued() const { return (int) pending.size(); }                  // veľkosť písma v paneloch: +1 / −1, 0 = normálna                    // vymeniť ľavý a pravý panel (Ctrl+U, šípky v hornej lište)                     // tlačidlo Sieť v hornej lište: zapnúť / späť do priečinka
     std::function<void()> onNetState;
     std::function<void (int)> onAppearance;   // 1 tmava, 2 svetla, 3 slovensky, 4 anglicky (ako v Playeri)     // zmena (pre zvýraznenie tlačidla Sieť)
     NetEngine& netEngine();
@@ -390,7 +414,8 @@ private:
     struct FnKey { String label; std::function<void()> fn; };
     std::vector<FnKey> fkeys;
     std::vector<Rectangle<int>> fkeyRects() const;
-    static constexpr int msgH = 22, fbarH = 30, cmdH = 26;
+    static constexpr int msgH = 22, fbarH = 30;
+    int cmdH() const { return showCmdLine ? 26 : 0; }
     void runCommand (const String& text);
 
     String msg; bool msgError = false;

@@ -448,9 +448,9 @@ void Commander::cursorMoved (CmdPanel& p)
     if (&p == act && p.isNet() && netDetail != nullptr && netDetail->isVisible()) netDetail->setHost (p.netHostIndex());
     if (&p == act && getWidth() > 0)
     {
-        const int want = jmin ((getWidth() - 4) / 2, GlyphArrangement::getStringWidthInt (FontOptions (13.0f), act->displayPath() + ">") + 14) + 2;
+        const int want = jmin ((getWidth() - 4) / 2, GlyphArrangement::getStringWidthInt (FontOptions (13.0f), act->displayPathRaw() + ">") + 14) + 2;
         if (cmdLine.getX() != want) resized();
-        repaint (0, getHeight() - fbarH - msgH - cmdH, getWidth(), cmdH);
+        repaint (0, getHeight() - fbarH - msgH - cmdH(), getWidth(), cmdH());
     }
     if (quickComp != nullptr && &p == act && quickShow) quickShow (p.currentFile());
 }
@@ -723,7 +723,7 @@ void Commander::syncDirs()
     if (ls == nullptr && rs == nullptr && ld == rd) { message (tr ("Oba panely ukazujú ten istý priečinok."), true); return; }
     Component::SafePointer<Commander> sp (this);
     dialog (tr ("Synchronizovať priečinky"),
-            tr ("Ľavý: ") + left.displayPath() + "\n" + tr ("Pravý: ") + right.displayPath() + "\n\n"
+            tr ("Ľavý: ") + left.displayPathRaw() + "\n" + tr ("Pravý: ") + right.displayPathRaw() + "\n\n"
             + tr ("Porovná aj podpriečinky podľa veľkosti a dátumu. Nič sa nemaže."), nullptr,
             { String::fromUTF8 ("\xe2\x86\x92 ") + tr ("Doprava"), String::fromUTF8 ("\xe2\x86\x90 ") + tr ("Doľava"),
               tr ("Oba smery"), tr ("Zrušiť") },
@@ -1068,7 +1068,7 @@ NetEngine& Commander::netEngine()
             for (auto* p : { &sp->left, &sp->right })
                 if (p->isNet()) { p->fillNet(); p->repaint(); }
             if (sp->netDetail != nullptr) { sp->netDetail->setHost (sp->act->netHostIndex()); sp->netDetail->repaint(); }
-            sp->repaint (0, sp->getHeight() - fbarH - msgH - cmdH, sp->getWidth(), cmdH);
+            sp->repaint (0, sp->getHeight() - fbarH - msgH - sp->cmdH(), sp->getWidth(), sp->cmdH());
         };
     }
     return *netEng;
@@ -1246,5 +1246,190 @@ void Commander::netMenu()
         if (r == 22) { sp->netRangeDialog(); return; }
         if (sp->netDetail != nullptr) sp->netDetail->runAction (r);
     });
+}
+}
+
+// ---------------------------------------------------------------- filter, kontrolné súčty, atribúty, terminál
+namespace kp
+{
+void Commander::filterDialog()
+{
+    if (uiBusy() || act->isNet()) return;
+    Component::SafePointer<CmdPanel> p (act);
+    const String def = act->getFilter().isNotEmpty() ? act->getFilter() : String ("*.jpg;*.png");
+    Component::SafePointer<Commander> sp (this);
+    dialog (tr ("Filter v paneli"), tr ("Zobraziť len súbory podľa masky alebo textu, napríklad *.jpg;*.png alebo faktúra. Priečinky ostanú."),
+            &def, { tr ("Použiť"), tr ("Zrušiť filter"), tr ("Zavrieť") }, [sp, p] (int r, String t)
+    {
+        if (sp == nullptr || p == nullptr) return;
+        if (r == 1) { p->setFilter (t); sp->message (t.trim().isEmpty() ? tr ("Filter zrušený.") : tr ("Filter: ") + t.trim() + tr ("  (Ctrl+F10 ho zruší)")); }
+        if (r == 2) { p->setFilter ({}); sp->message (tr ("Filter zrušený – zobrazené sú všetky súbory.")); }
+    });
+}
+
+void Commander::checksums (bool sha)
+{
+    if (uiBusy() || act->isVirtual()) return;
+    Array<File> files;
+    for (auto& f : act->selection()) if (f.existsAsFile()) files.add (f);
+    if (files.isEmpty()) { message (tr ("Označ súbory (priečinky sa nepočítajú)."), true); return; }
+    const File dir = act->getFolder();
+    Component::SafePointer<Commander> sp (this);
+    startTask (sha ? tr ("Počítam SHA256") : tr ("Počítam MD5"), [files, sha] (TaskJob& j)
+    {
+        for (int i = 0; i < files.size() && ! j.isCancelled(); ++i)
+        {
+            const auto& f = files.getReference (i);
+            const String h = sha ? SHA256 (f).toHexString() : MD5 (f).toHexString();
+            j.lines.push_back (h + "  " + f.getFileName());
+            j.progress = (double) (i + 1) / files.size();
+        }
+    }, [sp, files, sha, dir] (TaskJob& j)
+    {
+        if (sp == nullptr || j.isCancelled()) return;
+        StringArray lines;
+        for (auto& l : j.lines) lines.add (l);
+        const String ext = sha ? ".sha256" : ".md5";
+        const File out = files.size() == 1 ? dir.getChildFile (files[0].getFileName() + ext)
+                                           : dir.getChildFile ((dir.getFileName().isNotEmpty() ? dir.getFileName() : String ("subory")) + ext);
+        sp->showList ((sha ? String ("SHA256") : String ("MD5")) + " – " + String (files.size()) + tr (" súborov"), lines,
+                      tr ("Uložiť do ") + out.getFileName(), [sp, lines, out]
+        {
+            if (sp == nullptr) return;
+            if (out.replaceWithText (lines.joinIntoString ("\n") + "\n", false, false, "\n"))
+            {
+                sp->left.reload(); sp->right.reload();
+                sp->act->selectFile (out);
+                sp->message (tr ("Uložené: ") + out.getFileName() + tr ("  (overíš ho v ponuke na pravé tlačidlo)"));
+            }
+            else sp->message (tr ("Súbor sa nedá uložiť: ") + out.getFullPathName(), true);
+        }, nullptr);
+    });
+}
+
+void Commander::verifyChecksums()
+{
+    if (uiBusy() || act->isVirtual()) return;
+    const File list = act->currentFile();
+    const auto ext = list.getFileExtension().toLowerCase();
+    if (ext != ".sha256" && ext != ".md5" && ext != ".sha256sum" && ext != ".md5sum") { message (tr ("Daj kurzor na súbor .sha256 alebo .md5."), true); return; }
+    StringArray rows;
+    rows.addLines (list.loadFileAsString());
+    const File dir = list.getParentDirectory();
+    Component::SafePointer<Commander> sp (this);
+    startTask (tr ("Overujem kontrolné súčty"), [rows, dir] (TaskJob& j)
+    {
+        int ok = 0, bad = 0, missing = 0;
+        for (int i = 0; i < rows.size() && ! j.isCancelled(); ++i)
+        {
+            const auto row = rows[i].trim();
+            if (row.isEmpty() || row.startsWithChar ('#')) continue;
+            const String hash = row.upToFirstOccurrenceOf (" ", false, false).trim().toLowerCase();
+            const String name = row.fromFirstOccurrenceOf (" ", false, false).trim().trimCharactersAtStart ("*").trim();
+            if ((hash.length() != 32 && hash.length() != 64) || name.isEmpty()) continue;
+            const File f = dir.getChildFile (name);
+            if (! f.existsAsFile()) { j.lines.push_back (tr ("CHÝBA   ") + name); ++missing; continue; }
+            const String h = hash.length() == 64 ? SHA256 (f).toHexString() : MD5 (f).toHexString();
+            if (h.equalsIgnoreCase (hash)) { j.lines.push_back (tr ("OK      ") + name); ++ok; }
+            else { j.lines.push_back (tr ("CHYBA   ") + name); ++bad; }
+            j.progress = (double) (i + 1) / rows.size();
+        }
+        j.result = String (ok) + "|" + String (bad) + "|" + String (missing);
+    }, [sp, list] (TaskJob& j)
+    {
+        if (sp == nullptr || j.isCancelled()) return;
+        const auto n = StringArray::fromTokens (j.result.toString(), "|", "");
+        StringArray lines;
+        for (auto& l : j.lines) lines.add (l);
+        const String title = tr ("Overenie ") + list.getFileName() + ": " + n[0] + tr (" v poriadku")
+                           + (n[1].getIntValue() > 0 ? ", " + n[1] + tr (" poškodených") : String())
+                           + (n[2].getIntValue() > 0 ? ", " + n[2] + tr (" chýba") : String());
+        sp->showList (title, lines, {}, nullptr, nullptr);
+    });
+}
+
+void Commander::attributesDialog()
+{
+    if (uiBusy() || act->isVirtual()) return;
+    Array<File> files;
+    for (auto& f : act->selection()) if (f.exists()) files.add (f);
+    if (files.isEmpty()) return;
+    // spoločný stav: 0 nie, 1 áno, 2 rôzne
+    const int bits[] = { 1, 2, 4, 32 };
+    int state[4];
+    for (int b = 0; b < 4; ++b)
+    {
+        int on = 0;
+        for (auto& f : files) if ((winshell::getAttributes (f) & bits[b]) != 0) ++on;
+        state[b] = on == 0 ? 0 : (on == files.size() ? 1 : 2);
+    }
+    const String dateText = files.size() == 1 ? files[0].getLastModificationTime().formatted ("%d.%m.%Y %H:%M") : String();
+    const String what = files.size() == 1 ? files[0].getFileName().quoted() : items (files.size());
+    std::array<int, 4> st { state[0], state[1], state[2], state[3] };
+    Component::SafePointer<Commander> sp (this);
+    Component::SafePointer<CmdPanel> p (act);
+    dialog (tr ("Atribúty a dátum"), what, nullptr, { tr ("Použiť"), tr ("Zrušiť") }, nullptr,
+            [st, dateText] (AlertWindow& w)
+    {
+        const char* names[] = { "Len na čítanie", "Skrytý", "Systémový", "Archív" };
+        for (int b = 0; b < 4; ++b)
+        {
+            w.addComboBox ("a" + String (b), { tr ("nemeniť"), tr ("áno"), tr ("nie") }, tr (names[b]));
+            if (auto* c = w.getComboBoxComponent ("a" + String (b))) c->setSelectedItemIndex (st[(size_t) b] == 2 ? 0 : (st[(size_t) b] == 1 ? 1 : 2));
+        }
+        w.addTextEditor ("date", dateText, tr ("Dátum zmeny (dd.mm.rrrr hh:mm, prázdne = nemeniť, „teraz“)"));
+    },
+            [sp, p, files] (int r, AlertWindow& w)
+    {
+        if (sp == nullptr || r != 1) return;
+        int set[4];
+        for (int b = 0; b < 4; ++b) { auto* c = w.getComboBoxComponent ("a" + String (b)); set[b] = c != nullptr ? c->getSelectedItemIndex() : 0; }
+        const String dt = w.getTextEditor ("date") != nullptr ? w.getTextEditor ("date")->getText().trim() : String();
+        Time when;
+        bool setDate = false;
+        if (dt.equalsIgnoreCase (tr ("teraz")) || dt.equalsIgnoreCase ("teraz") || dt.equalsIgnoreCase ("now")) { when = Time::getCurrentTime(); setDate = true; }
+        else if (dt.isNotEmpty())
+        {
+            const auto parts = StringArray::fromTokens (dt, ". :", "");
+            if (parts.size() >= 3)
+            {
+                const int d = parts[0].getIntValue(), mo = parts[1].getIntValue(), y = parts[2].getIntValue();
+                const int h = parts.size() > 3 ? parts[3].getIntValue() : 12, mi = parts.size() > 4 ? parts[4].getIntValue() : 0;
+                if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y > 1970) { when = Time (y, mo - 1, d, h, mi, 0, 0, true); setDate = true; }
+            }
+            if (! setDate) { sp->message (tr ("Dátum nerozumiem – napíš ho ako 24.12.2025 18:30."), true); return; }
+        }
+        const int bits[] = { 1, 2, 4, 32 };
+        int changed = 0, failed = 0;
+        for (auto& f : files)
+        {
+            int a = winshell::getAttributes (f);
+            if (a < 0) { ++failed; continue; }
+            const int before = a;
+            for (int b = 0; b < 4; ++b)
+            {
+                if (set[b] == 1) a |= bits[b];
+                if (set[b] == 2) a &= ~bits[b];
+            }
+            bool ok = true;
+            const bool ro = (before & 1) != 0;
+            if (setDate)
+            {
+                if (ro) winshell::setAttributes (f, before & ~1);   // len na čítanie by zmenu dátumu zablokoval
+                ok = f.setLastModificationTime (when);
+                if (ro) winshell::setAttributes (f, before);
+            }
+            if (a != before) ok = winshell::setAttributes (f, a) && ok;
+            if (ok) ++changed; else ++failed;
+        }
+        if (p != nullptr) p->reload();
+        sp->message (failed > 0 ? tr ("Zmenené: ") + String (changed) + tr (", nepodarilo sa: ") + String (failed) : tr ("Zmenené: ") + String (changed), failed > 0);
+    });
+}
+
+void Commander::openTerminal (bool powershell, bool admin)
+{
+    const File dir = act->isVirtual() || ! act->getFolder().isDirectory() ? File::getSpecialLocation (File::userHomeDirectory) : act->getFolder();
+    winshell::terminal (dir, powershell, admin);
 }
 }

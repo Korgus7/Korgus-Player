@@ -36,6 +36,10 @@ namespace winshell
 {
     void properties (const File& f);                       // Alt+Enter
     void run (const String& commandLine, const File& dir); // príkazový riadok
+    void terminal (const File& dir, bool powershell, bool admin);   // CMD / PowerShell v priečinku (admin = ako správca)
+    // atribúty Windows: bity 1 len na čítanie, 2 skrytý, 4 systémový, 32 archív; -1 = chyba
+    int getAttributes (const File& f);
+    bool setAttributes (const File& f, int attrs);
 }
 
 namespace archive

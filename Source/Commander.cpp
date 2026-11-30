@@ -312,6 +312,13 @@ void CmdPanel::setFolder (const File& f, const File& select)
     loading = false;
     if (f != folder || wasRemote) { marked.clear(); cursor = 0; top = 0; }
     if (f != folder) { dirSizes.clear(); flat = false; }
+    if (f != folder && ! histNav && folder.isDirectory() && ! wasRemote)
+    {
+        histBack.removeFirstMatchingValue (folder);
+        histBack.add (folder);
+        while (histBack.size() > 30) histBack.remove (0);
+        histFwd.clear();
+    }
     if (wasRemote) MessageManager::callAsync ([sp = Component::SafePointer<CmdPanel> (this)] { if (sp != nullptr) sp->owner.updateNetDetail(); });
     folder = f;
     lastPerDrive[Transfer::rootOf (folder).getFullPathName().toLowerCase()] = folder;
@@ -321,6 +328,65 @@ void CmdPanel::setFolder (const File& f, const File& select)
     if (select != File()) selectFile (select);
     else setCursor (cursor);
     owner.saveState();   // priečinok sa pamätá hneď (aj keď sa program nezavrie normálne, napr. pri aktualizácii)
+}
+
+void CmdPanel::goBack()
+{
+    while (! histBack.isEmpty() && ! histBack.getLast().isDirectory()) histBack.removeLast();
+    if (histBack.isEmpty()) return;
+    const File cur = folder, to = histBack.removeAndReturn (histBack.size() - 1);
+    if (cur.isDirectory() && ! isVirtual()) histFwd.add (cur);
+    histNav = true;
+    setFolder (to, cur.getParentDirectory() == to ? cur : File());   // kurzor na priečinok, z ktorého si prišiel
+    histNav = false;
+}
+
+void CmdPanel::goForward()
+{
+    while (! histFwd.isEmpty() && ! histFwd.getLast().isDirectory()) histFwd.removeLast();
+    if (histFwd.isEmpty()) return;
+    const File cur = folder, to = histFwd.removeAndReturn (histFwd.size() - 1);
+    if (cur.isDirectory() && ! isVirtual()) histBack.add (cur);
+    histNav = true;
+    setFolder (to);
+    histNav = false;
+}
+
+void CmdPanel::historyMenu()
+{
+    PopupMenu m;
+    m.addSectionHeader (tr ("Naposledy otvorené (Alt+← späť, Alt+→ dopredu)"));
+    Array<File> list;
+    for (int i = histBack.size(); --i >= 0;) if (histBack[i].isDirectory() && ! list.contains (histBack[i])) list.add (histBack[i]);
+    for (int i = histFwd.size(); --i >= 0;) if (histFwd[i].isDirectory() && ! list.contains (histFwd[i])) list.add (histFwd[i]);
+    list.removeFirstMatchingValue (folder);
+    for (int i = 0; i < list.size() && i < 25; ++i) m.addItem (i + 1, list[i].getFullPathName());
+    if (list.isEmpty()) m.addItem (-1, tr ("(zatiaľ nič)"), false);
+    Component::SafePointer<CmdPanel> sp (this);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (this).withTargetScreenArea (localAreaToGlobal (pathArea())), [sp, list] (int r)
+    {
+        if (sp != nullptr && r > 0 && r <= list.size()) { sp->setFolder (list[r - 1]); sp->grabKeyboardFocus(); }
+    });
+}
+
+bool CmdPanel::passesFilter (const String& name) const
+{
+    if (filter.isEmpty()) return true;
+    for (auto& part : StringArray::fromTokens (filter, ";, ", "\""))
+    {
+        const auto p = part.trim();
+        if (p.isEmpty()) continue;
+        if (p.containsAnyOf ("*?")) { if (name.matchesWildcard (p, true)) return true; }
+        else if (name.containsIgnoreCase (p)) return true;
+    }
+    return false;
+}
+
+void CmdPanel::setFilter (const String& f)
+{
+    filter = f.trim();
+    reload();
+    repaint();
 }
 
 void CmdPanel::setRemote (std::shared_ptr<FtpSession> s, const String& dir, const String& selectName)
@@ -336,6 +402,12 @@ void CmdPanel::setRemote (std::shared_ptr<FtpSession> s, const String& dir, cons
 }
 
 String CmdPanel::displayPath() const
+{
+    if (filter.isNotEmpty() && ! net) return displayPathRaw() + tr ("   [filter: ") + filter + tr ("  ·  Ctrl+F10 zruší]");
+    return displayPathRaw();
+}
+
+String CmdPanel::displayPathRaw() const
 {
     if (net)
     {
@@ -643,6 +715,8 @@ void CmdPanel::reload()
 
 void CmdPanel::sortEntries()
 {
+    if (filter.isNotEmpty())   // filter zobrazenia: priečinky ostanú, súbory len podľa masky
+        entries.erase (std::remove_if (entries.begin(), entries.end(), [this] (const Entry& e) { return ! e.dir && ! passesFilter (e.name); }), entries.end());
     const int sc = sortCol;
     const bool desc = sortDesc;
     std::stable_sort (entries.begin(), entries.end(), [sc, desc] (const Entry& a, const Entry& b)
@@ -1009,6 +1083,17 @@ void CmdPanel::contextMenu()
     if (img && tools) m.addItem (15, tr ("Zmeniť veľkosť obrázkov…"));
     if (media && tools) m.addItem (16, tr ("Previesť do iného formátu…"));
     m.addSeparator();
+    if (! isVirtual() && any)
+    {
+        PopupMenu sums;
+        sums.addItem (30, tr ("Vytvoriť SHA256"));
+        sums.addItem (31, tr ("Vytvoriť MD5"));
+        const auto ce2 = currentFile().getFileExtension().toLowerCase();
+        if (ce2 == ".sha256" || ce2 == ".md5" || ce2 == ".sha256sum" || ce2 == ".md5sum") sums.addItem (32, tr ("Overiť podľa tohto súboru"));
+        m.addSubMenu (tr ("Kontrolný súčet"), sums);
+        m.addItem (33, tr ("Atribúty a dátum…"));
+    }
+    m.addSeparator();
     // veci pre celý priečinok – spolu v podmenu
     PopupMenu dir;
     dir.addItem (8, tr ("Nový priečinok") + "\tF7");
@@ -1021,6 +1106,13 @@ void CmdPanel::contextMenu()
             dir.addItem (18, tr ("Nájsť duplikáty v priečinku"));
         }
         dir.addItem (19, tr ("Čo zaberá miesto"));
+    }
+    if (! net)
+    {
+        dir.addSeparator();
+        dir.addItem (34, tr ("Filter v paneli…") + "\tCtrl+F12", true, filter.isNotEmpty());
+        if (filter.isNotEmpty()) dir.addItem (35, tr ("Zrušiť filter") + "\tCtrl+F10");
+        dir.addItem (36, tr ("História priečinkov") + String::fromUTF8 ("\tAlt+\xe2\x86\x93"));
     }
     m.addSubMenu (tr ("Priečinok"), dir);
     Component::SafePointer<CmdPanel> sp (this);
@@ -1057,6 +1149,13 @@ void CmdPanel::contextMenu()
                 if (o.onPlayerTool) o.onPlayerTool (r - 14, sp->selection(), sp->getFolder());
                 break;
             case 19: o.spaceMap(); break;
+            case 30: o.checksums (true); break;
+            case 31: o.checksums (false); break;
+            case 32: o.verifyChecksums(); break;
+            case 33: o.attributesDialog(); break;
+            case 34: o.filterDialog(); break;
+            case 35: sp->setFilter ({}); break;
+            case 36: sp->historyMenu(); break;
             case 10:
                 if (auto f = sp->currentFile(); f != File()) f.revealToUser(); else sp->folder.revealToUser();
                 break;
@@ -1400,11 +1499,19 @@ bool CmdPanel::keyPressed (const KeyPress& key)
     const bool numpad = k == KeyPress::numberPadAdd || k == KeyPress::numberPadSubtract || k == KeyPress::numberPadMultiply;
     if (ch > 32 && ch != 127 && ! numpad && (ctrlAlt || (! mods.isCtrlDown() && ! mods.isAltDown())))
     {
-        if (ctrlAlt || owner.quickLetters) { quickSearch (String::charToString (ch), cursor); repaint(); }
+        if (ctrlAlt || owner.quickLetters || ! owner.showCmdLine) { quickSearch (String::charToString (ch), cursor); repaint(); }
         else owner.typeToCommandLine (String::charToString (ch));
         return true;
     }
 
+    if (mods.isAltDown() && ! mods.isCtrlDown())
+    {
+        if (k == KeyPress::leftKey) { goBack(); return true; }
+        if (k == KeyPress::rightKey) { goForward(); return true; }
+        if (k == KeyPress::downKey) { historyMenu(); return true; }
+    }
+    if (mods.isCtrlDown() && k == KeyPress::F12Key) { owner.filterDialog(); return true; }
+    if (mods.isCtrlDown() && k == KeyPress::F10Key) { setFilter ({}); owner.message (tr ("Filter zrušený – zobrazené sú všetky súbory.")); return true; }
     const int step = thumbs ? gridCols() : 1;
     if (k == KeyPress::upKey && ! mods.isAltDown()) { if (mods.isShiftDown()) toggleMark (cursor); setCursor (cursor - step); return true; }
     if (k == KeyPress::downKey && ! mods.isAltDown()) { if (mods.isShiftDown()) toggleMark (cursor); setCursor (cursor + step); return true; }
@@ -1505,7 +1612,7 @@ void CmdPanel::mouseDown (const MouseEvent& e)
     }
     if (copyPathArea().contains (p))
     {
-        SystemClipboard::copyTextToClipboard (displayPath());
+        SystemClipboard::copyTextToClipboard (displayPathRaw());
         owner.message (tr ("Cesta skopírovaná do schránky"));
         return;
     }
@@ -1741,6 +1848,8 @@ Commander::Commander (PropertiesFile& s) : settings (s)
     showSizeCol = settings.getBoolValue ("kcColSize", true);
     showDateCol = settings.getBoolValue ("kcColDate", true);
     quickLetters = settings.getBoolValue ("kcQuickLetters", false);
+    showCmdLine = settings.getBoolValue ("kcCmdLine", true);
+    cmdLine.setVisible (showCmdLine);
     {
         StringArray w = StringArray::fromTokens (settings.getValue ("kcColW", "56,100,118"), ",", {});
         for (int i = 0; i < 3 && i < w.size(); ++i) colW[i] = jlimit (30, 400, w[i].getIntValue());
@@ -1824,6 +1933,7 @@ void Commander::showViewMenu (Component* target)
     look.addSubMenu (tr ("Farba označených súborov"), colours);
     look.addSubMenu (tr ("Stĺpce"), cols);
     look.addItem (53, tr ("Rýchle hľadanie písaním (bez Ctrl+Alt)"), true, quickLetters);
+    look.addItem (54, tr ("Príkazový riadok dole"), true, showCmdLine);
     // farba a jazyk – spolocne s Playerom
     look.addSectionHeader (tr ("Vzhľad"));
     look.addItem (60, tr ("Tmavá téma"), true, ! col::light);
@@ -1844,6 +1954,9 @@ void Commander::showViewMenu (Component* target)
     m.addItem (18, tr ("Porovnať priečinky") + "\tShift+F2");
     m.addItem (19, tr ("Vrátiť premenovanie / presun") + "\tCtrl+Z", ! undoStack.empty());
     m.addItem (20, tr ("Náhľady obrázkov") + "\tCtrl+Shift+F1", true, act->isThumbMode());
+    m.addItem (24, tr ("Filter v paneli…") + "\tCtrl+F12", ! act->isNet(), act->getFilter().isNotEmpty());
+    m.addItem (25, tr ("Zrušiť filter") + "\tCtrl+F10", act->getFilter().isNotEmpty());
+    m.addItem (26, tr ("História priečinkov") + String::fromUTF8 ("\tAlt+\xe2\x86\x93"));
     {
         const bool canAuto = (left.isRemote() && ! right.isVirtual()) || (right.isRemote() && ! left.isVirtual());
         m.addItem (21, tr ("Automaticky nahrávať zmeny na server"), canAuto || autoUp != nullptr, autoUp != nullptr);
@@ -1885,6 +1998,7 @@ void Commander::showViewMenu (Component* target)
             if (r == 51) sp->showSizeCol = ! sp->showSizeCol;
             if (r == 52) sp->showDateCol = ! sp->showDateCol;
             if (r == 53) sp->quickLetters = ! sp->quickLetters;
+            if (r == 54) { sp->showCmdLine = ! sp->showCmdLine; sp->settings.setValue ("kcCmdLine", sp->showCmdLine); sp->cmdLine.setVisible (sp->showCmdLine); sp->resized(); sp->repaint(); }
             if (r >= 60 && r <= 63 && sp->onAppearance) { sp->onAppearance (r - 59); return; }
             sp->settings.setValue ("kcFont", (double) sp->fontSize);
             sp->settings.setValue ("kcMarkCol", sp->markColour.toString());
@@ -1912,6 +2026,9 @@ void Commander::showViewMenu (Component* target)
                 case 19: sp->undo(); break;
                 case 20: sp->act->setThumbMode (! sp->act->isThumbMode()); break;
                 case 21: sp->toggleAutoUpload(); break;
+                case 24: sp->filterDialog(); break;
+                case 25: sp->act->setFilter ({}); break;
+                case 26: sp->act->historyMenu(); break;
                 default: break;
             }
             return;
@@ -1966,7 +2083,7 @@ void Commander::setActive (CmdPanel& p)
     p.active = true;
     p.repaint();
     resized();
-    repaint (0, getHeight() - fbarH - msgH - cmdH, getWidth(), cmdH);
+    repaint (0, getHeight() - fbarH - msgH - cmdH(), getWidth(), cmdH());
     updateNetDetail();
 }
 
@@ -2066,12 +2183,12 @@ void Commander::paint (Graphics& g)
     auto ml = r.removeFromBottom (msgH);
     {
         // príkazový riadok: cesta aktívneho panela >
-        auto c = r.removeFromBottom (cmdH);
+        auto c = r.removeFromBottom (cmdH());
         g.setColour (col::panel);
         g.fillRect (c);
         g.setColour (col::text);
         g.setFont (FontOptions (13.0f));
-        g.drawText (act->displayPath() + ">", c.withRight (cmdLine.getX() - 4).withTrimmedLeft (6), Justification::centredRight, true);
+        g.drawText (act->displayPathRaw() + ">", c.withRight (cmdLine.getX() - 4).withTrimmedLeft (6), Justification::centredRight, true);
     }
 
     // riadok so správou / priebehom prenosu
@@ -2115,8 +2232,9 @@ void Commander::resized()
     auto r = getLocalBounds();
     r.removeFromBottom (fbarH + msgH);
     {
-        auto c = r.removeFromBottom (cmdH).reduced (2, 2);
-        const int prompt = jmin (c.getWidth() / 2, GlyphArrangement::getStringWidthInt (FontOptions (13.0f), act->displayPath() + ">") + 14);
+        auto c = r.removeFromBottom (cmdH()).reduced (2, 2);
+        if (! showCmdLine) c = {};
+        const int prompt = jmin (c.getWidth() / 2, GlyphArrangement::getStringWidthInt (FontOptions (13.0f), act->displayPathRaw() + ">") + 14);
         cmdLine.setBounds (c.withTrimmedLeft (prompt));
     }
     left.setBounds (r.removeFromLeft (r.getWidth() / 2).withTrimmedRight (2));
@@ -2206,11 +2324,13 @@ void Commander::message (const String& m, bool error)
 }
 
 void Commander::dialog (const String& title, const String& text, const String* edit, const StringArray& buttons,
-                        std::function<void (int, String)> done)
+                        std::function<void (int, String)> done,
+                        std::function<void (AlertWindow&)> setup, std::function<void (int, AlertWindow&)> doneW)
 {
     if (dialogWin != nullptr) return;
     dialogWin = std::make_unique<AlertWindow> (title, text, MessageBoxIconType::NoIcon, this);
     if (edit != nullptr) dialogWin->addTextEditor ("t", *edit, {});
+    if (setup) setup (*dialogWin);   // ďalšie prvky (výbery, políčka)
     for (int i = 0; i < buttons.size(); ++i)
     {
         const bool last = i == buttons.size() - 1;
@@ -2234,11 +2354,12 @@ void Commander::dialog (const String& title, const String& text, const String* e
     dialogWin->setCentrePosition (getLocalBounds().getCentre());
 
     Component::SafePointer<Commander> sp (this);
-    dialogWin->enterModalState (true, ModalCallbackFunction::create ([sp, done] (int result)
+    dialogWin->enterModalState (true, ModalCallbackFunction::create ([sp, done, doneW] (int result)
     {
         if (sp == nullptr || sp->dialogWin == nullptr) return;
         String t;
         if (auto* ed = sp->dialogWin->getTextEditor ("t")) t = ed->getText();
+        if (doneW) doneW (result, *sp->dialogWin);
         auto* w = sp->dialogWin.release();
         w->setVisible (false);
         MessageManager::callAsync ([w] { delete w; });
@@ -2333,7 +2454,7 @@ void Commander::editCurrent()
 
 void Commander::copyOrMove (bool move)
 {
-    if (busy()) return;
+    if (uiBusy()) return;   // počas prenosu sa ďalšie kopírovanie zaradí do frontu
     if (act->isArchive() || otherPanel().isArchive()) { archiveCopy (move); return; }
     if (act->isRemote() || otherPanel().isRemote()) { remoteCopyMove (move); return; }
     const auto files = act->selection();
@@ -2537,18 +2658,35 @@ void Commander::updateCopyBox()
         info << tr ("   ·   zostáva ") << (left >= 60 ? String (left / 60) + " min " : String()) << String (left % 60) << " s";
     }
     if (paused) info << tr ("   ·   pozastavené");
+    if (! pending.empty()) info << tr ("   ·   vo fronte: ") << String ((int) pending.size());
     cb->info = info;
     cb->repaint();
 }
 
 void Commander::startTransfer (std::vector<Transfer::Item> items, bool move, std::function<void (Transfer&)> done)
 {
-    if (transfer != nullptr) { message (tr ("Počkaj, kým sa dokončí prebiehajúci prenos (Esc ho zruší)."), true); return; }
+    if (transfer != nullptr || ftpJob != nullptr)
+    {
+        Component::SafePointer<Commander> sp (this);
+        auto its = std::make_shared<std::vector<Transfer::Item>> (std::move (items));
+        pending.push_back ([sp, its, move, done] { if (sp != nullptr) sp->startTransfer (*its, move, done); });
+        message (tr ("Zaradené do frontu – spustí sa po aktuálnom prenose (vo fronte: ") + String ((int) pending.size()) + ")");
+        return;
+    }
     transfer = std::make_unique<Transfer> (std::move (items), move);
     transferDone = std::move (done);
     transferStart = Time::getMillisecondCounterHiRes() * 0.001; copyInBackground = false;
     transfer->start();
     startTimer (200);
+}
+
+void Commander::runQueued()
+{
+    if (pending.empty() || transfer != nullptr || ftpJob != nullptr) return;
+    auto next = std::move (pending.front());
+    pending.pop_front();
+    Component::SafePointer<Commander> sp (this);
+    MessageManager::callAsync ([sp, next] { if (sp != nullptr) next(); });
 }
 
 void Commander::timerCallback()
@@ -2562,7 +2700,8 @@ void Commander::timerCallback()
             auto d = std::move (transferDone);
             transferDone = nullptr;
             if (d) d (*t);
-            if (! isVisible()) stopTimer();
+            runQueued();
+            if (! isVisible() && transfer == nullptr && ftpJob == nullptr) stopTimer();
         }
         else
         {
@@ -2594,7 +2733,8 @@ void Commander::timerCallback()
             auto d = std::move (ftpDone);
             ftpDone = nullptr;
             if (d) d (*j);
-            if (! isVisible()) stopTimer();
+            runQueued();
+            if (! isVisible() && transfer == nullptr && ftpJob == nullptr) stopTimer();
         }
         else
         {
@@ -2723,7 +2863,14 @@ void Commander::startFtpJob (std::shared_ptr<FtpSession> s, FtpJob::Kind k, std:
 {
     const bool bg = autoJob;
     autoJob = false;
-    if (transfer != nullptr || ftpJob != nullptr) { message (tr ("Počkaj, kým sa dokončí prebiehajúci prenos (Esc ho zruší)."), true); return; }
+    if (transfer != nullptr || ftpJob != nullptr)
+    {
+        if (bg) return;   // automatické nahrávanie skúsi znova neskôr
+        Component::SafePointer<Commander> sp (this);
+        pending.push_back ([sp, s, k, its, move, done] { if (sp != nullptr) sp->startFtpJob (s, k, its, move, done); });
+        message (tr ("Zaradené do frontu – spustí sa po aktuálnom prenose (vo fronte: ") + String ((int) pending.size()) + ")");
+        return;
+    }
     if (s == nullptr || its.empty()) return;
     ftpJob = std::make_unique<FtpJob> (std::move (s), k, std::move (its), move);
     ftpDone = std::move (done);
@@ -3110,7 +3257,7 @@ void Commander::unpack()
 
 void Commander::droppedFromOutside (const Array<File>& files, const File& target, CmdPanel& to)
 {
-    if (busy() || ! target.isDirectory()) return;
+    if (uiBusy() || ! target.isDirectory()) return;
     Array<File> todo;
     for (auto& f : files) if (! sameFile (f.getParentDirectory(), target)) todo.add (f);
     if (todo.isEmpty()) { if (files.size() == 1) to.selectFile (files[0]); return; }   // už tu je

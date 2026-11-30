@@ -98,7 +98,7 @@ public:
     bool moreThanOneInstanceAllowed() override
     {
         const auto c = getCommandLineParameters();
-        return c.contains ("--selftest") || c.startsWith ("--decode") || c.contains ("--updated") || c.startsWith ("--strip") || c.startsWith ("--cut") || c.startsWith ("--vconv") || c.startsWith ("--test");
+        return c.contains ("--selftest") || c.startsWith ("--decode") || c.contains ("--updated") || c.contains ("--restart") || c.startsWith ("--strip") || c.startsWith ("--cut") || c.startsWith ("--vconv") || c.startsWith ("--test");
     }
     void anotherInstanceStarted (const String& cmd) override
     {
@@ -115,7 +115,7 @@ public:
     {
         // kontrola, či Windows program pustí (rovnako ako v Sequenceri)
         if (commandLine.contains ("--selftest")) { quit(); return; }
-        if (commandLine.contains ("--updated")) Thread::sleep (1500);   // po aktualizacii pockat, kym sa stary Player zavrie
+        if (commandLine.contains ("--updated") || commandLine.contains ("--restart")) Thread::sleep (1500);   // po aktualizacii / zmene vzhladu pockat, kym sa stary Player zavrie
 
         // test filmového pásu: --strip <video> <výstup.png> [od] [do]
         if (commandLine.startsWith ("--strip"))
@@ -266,24 +266,33 @@ public:
         startlog::mark ("okno hotové");
         restartUI = [this]
         {
+            // zmena farby / jazyka: Player sa uloží, zavrie a spustí znova ako nový proces
+            // (obnova okna v tom istom procese na niektorých PC skončila zavretím bez znovuotvorenia)
             MessageManager::callAsync ([this]
             {
                 if (window != nullptr)
                     if (auto* mc = dynamic_cast<MainComponent*> (window->getContentComponent()))
                         mc->prepareToQuit();   // zvuk a video stíšiť skôr, než sa okno zruší
                 window = nullptr;   // uloží nastavenia
-                PropertiesFile::Options o;
-                o.applicationName = "Korgus Player";
-                o.filenameSuffix = ".settings";
-                o.folderName = "Korgus Player";
-                o.osxLibrarySubFolder = "Application Support";
-                PropertiesFile pf (o);
-                col::applyTheme (pf.getBoolValue ("lightTheme", false));
-                english = pf.getValue ("lang", english ? "en" : "sk") == "en";
-                auto newLook = std::make_unique<KorgusLook>();
-                LookAndFeel::setDefaultLookAndFeel (newLook.get());
-                look = std::move (newLook);
-                window = std::make_unique<Window> (String());
+                const auto exe = File::getSpecialLocation (File::currentExecutableFile);
+                if (! exe.startAsProcess ("--restart"))
+                {
+                    // náhradne: obnoviť okno v tomto procese
+                    PropertiesFile::Options o;
+                    o.applicationName = "Korgus Player";
+                    o.filenameSuffix = ".settings";
+                    o.folderName = "Korgus Player";
+                    o.osxLibrarySubFolder = "Application Support";
+                    PropertiesFile pf (o);
+                    col::applyTheme (pf.getBoolValue ("lightTheme", false));
+                    english = pf.getValue ("lang", english ? "en" : "sk") == "en";
+                    auto newLook = std::make_unique<KorgusLook>();
+                    LookAndFeel::setDefaultLookAndFeel (newLook.get());
+                    look = std::move (newLook);
+                    window = std::make_unique<Window> (String());
+                    return;
+                }
+                quit();
             });
         };
     }

@@ -76,12 +76,27 @@ MainComponent::MainComponent (const String& commandLine)
     kcWifiButton.onClick = [this] { openWifi(); };
     kcDiskButton.onClick = [this] { commander->driveOverview(); };
     kcSwapButton.onClick = [this] { commander->swapPanels(); };
+    kcCmdButton.onClick = [this] { commander->openTerminal (false, false); };
+    kcShellButton.onClick = [this] { commander->openTerminal (true, false); };
+    for (auto* tb : { &kcCmdButton, &kcShellButton })
+        tb->onRight = [this, tb]
+        {
+            PopupMenu m;
+            m.addItem (1, tr ("Otvoriť"));
+            m.addItem (2, tr ("Otvoriť ako správca"));
+            const bool ps = tb == &kcShellButton;
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (tb), [this, ps] (int r)
+            {
+                if (r > 0 && commander != nullptr) commander->openTerminal (ps, r == 2);
+            });
+        };
     kcFtpButton.setSubtle (true);
     kcFtpButton.setFontSize (13.0f);
     addChildComponent (kcFtpButton);
     kcNetButton.setText (tr ("Sieť")); kcWifiButton.setText (tr ("Mobil")); kcDiskButton.setText (tr ("Disky")); kcSwapButton.setText (tr ("Vymeniť"));   // vacsie ikony s popisom
-    for (auto* b : { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton }) b->setMaxIcon (22.0f);
-    for (auto* b : { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton })
+    kcCmdButton.setText ("CMD"); kcShellButton.setText ("Shell");
+    for (auto* b : std::initializer_list<IconButton*> { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setMaxIcon (22.0f);
+    for (auto* b : std::initializer_list<IconButton*> { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton })
     {
         b->background = true;
         b->setWantsKeyboardFocus (false);
@@ -597,13 +612,15 @@ void MainComponent::resized()
         kcViewButton.setBounds (top.reduced (6, 0).removeFromRight (38).reduced (3, 8));
         {
             // FTP, Sieť, Mobil, Disky – ikony s popisom v strede hornej lišty
-            Button* bs[] = { &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton };
+            Button* bs[] = { &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton };
             const int h = jmax (modeButton.getHeight(), top.getHeight() - 14);
-            const int ws[] = { 52, kcNetButton.idealWidth (h), kcWifiButton.idealWidth (h), kcDiskButton.idealWidth (h), kcSwapButton.idealWidth (h) }, gap = 8;
-            int total = gap * 4;
+            const int ws[] = { 52, kcNetButton.idealWidth (h), kcWifiButton.idealWidth (h), kcDiskButton.idealWidth (h), kcSwapButton.idealWidth (h),
+                               kcCmdButton.idealWidth (h), kcShellButton.idealWidth (h) }, gap = 8;
+            constexpr int n = 7;
+            int total = gap * (n - 1);
             for (int w : ws) total += w;
             int x = top.getCentreX() - total / 2;
-            for (int i = 0; i < 5; ++i) { bs[i]->setBounds (x, top.getCentreY() - h / 2, ws[i], h); x += ws[i] + gap; }
+            for (int i = 0; i < n; ++i) { bs[i]->setBounds (x, top.getCentreY() - h / 2, ws[i], h); x += ws[i] + gap; }
         }
         commander->setBounds (r);
         return;
@@ -732,7 +749,7 @@ void MainComponent::setCommander (bool on)
     if (on) { commander->start(); startlog::mark ("Commander zobrazený"); } else commander->saveState();
     commander->setVisible (on);
     kcViewButton.setVisible (on);
-    for (auto* b : std::initializer_list<Component*> { &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton }) b->setVisible (on);
+    for (auto* b : std::initializer_list<Component*> { &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setVisible (on);
     resized();
     repaint();
     if (on) commander->focusActive();
