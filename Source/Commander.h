@@ -128,6 +128,7 @@ public:
     std::shared_ptr<FtpSession> session() const { return ftp; }
     void disconnectFtp();                 // Ctrl+Shift+F alebo × pri FTP v lište diskov
     const String& remoteDir() const { return rdir; }
+    void forgetSession (const std::shared_ptr<FtpSession>& s) { if (keep == s) { keep.reset(); keepDir = {}; repaint(); } }
     std::vector<Entry> selectedEntries() const;
     const Entry* currentEntry() const;
     bool hasName (const String& n) const;
@@ -144,6 +145,7 @@ public:
     bool isNet() const { return net; }
     bool isNetHostList() const { return net && netIp.isEmpty(); }
     void setNet (const String& hostIp = {});
+    const String& netHost() const { return netIp; }
     void fillNet();
     int netHostIndex() const;
 

@@ -1330,9 +1330,10 @@ void CmdPanel::resized()
     ensureVisible();
 }
 
-void CmdPanel::focusGained (FocusChangeType)
+void CmdPanel::focusGained (FocusChangeType cause)
 {
-    owner.setActive (*this);
+    // po zavretí okna (FTP, dialóg) dá JUCE fokus prvému panelu – to nesmie zmeniť aktívny panel
+    if (cause != focusChangedDirectly) owner.setActive (*this);
     repaint();
 }
 
@@ -2774,12 +2775,15 @@ void Commander::showFtp()
         sp->focusActive();
     };
     ftpMgr->onClose = close;
-    ftpMgr->onConnect = [sp, close] (const FtpConn& c)
+    Component::SafePointer<CmdPanel> target (act);
+    ftpMgr->onConnect = [sp, close, target] (const FtpConn& c)
     {
         if (sp == nullptr) return;
         sp->message (tr ("Pripájam sa k ") + c.host + String::fromUTF8 ("\xe2\x80\xa6"));
         close();
-        sp->connectFtp (c);
+        CmdPanel* p = target != nullptr ? target.getComponent() : sp->act;
+        sp->setActive (*p);
+        sp->connectFtpTo (c, p, c.dir);
     };
     addAndMakeVisible (*ftpMgr);
     ftpMgr->setBounds (Rectangle<int> (jmin (640, getWidth() - 40), jmin (400, getHeight() - 40)).withCentre (getLocalBounds().getCentre()));

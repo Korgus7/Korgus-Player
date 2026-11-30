@@ -1102,18 +1102,44 @@ void Commander::showFile (const File& f)
 
 void Commander::swapPanels()
 {
-    if (left.isVirtual() || right.isVirtual()) { message (tr ("Panel so serverom, archívom alebo sieťou sa vymeniť nedá."), true); return; }
-    const auto tl = left.getTabs(), tr_ = right.getTabs();
-    const int cl = left.getCurTab(), cr = right.getCurTab();
-    const File fl = left.getFolder(), fr = right.getFolder();
-    const auto* el = left.currentEntry();
-    const auto* er = right.currentEntry();
-    const File sl = el != nullptr && ! el->up ? el->file : File(), sr = er != nullptr && ! er->up ? er->file : File();
-    left.setTabs (tr_, cr);
-    right.setTabs (tl, cl);
-    left.setFolder (fr, sr);
-    right.setFolder (fl, sl);
+    if (busy()) return;
+    // stav panelu: disk, FTP, archív alebo sieť – vymení sa celý (aj s kartami a kurzorom)
+    struct St
+    {
+        File folder, sel, arcFile;
+        std::shared_ptr<FtpSession> s;
+        String rdir, adir, netIp, selName;
+        bool net = false;
+        StringArray tabs;
+        int cur = 0;
+    };
+    auto grab = [] (CmdPanel& p)
+    {
+        St st;
+        st.folder = p.getFolder();
+        st.tabs = p.getTabs(); st.cur = p.getCurTab();
+        if (p.isRemote()) { st.s = p.session(); st.rdir = p.remoteDir(); }
+        else if (p.isArchive()) { st.arcFile = p.archiveFile(); st.adir = p.archiveDir(); }
+        else if (p.isNet()) { st.net = true; st.netIp = p.netHost(); }
+        if (const auto* e = p.currentEntry(); e != nullptr && ! e->up) { st.sel = e->file; st.selName = e->name; }
+        return st;
+    };
+    auto apply = [] (CmdPanel& p, const St& st)
+    {
+        p.setTabs (st.tabs, st.cur);
+        if (st.s != nullptr) { p.setFolder (st.folder); p.setRemote (st.s, st.rdir, st.selName); }
+        else if (st.arcFile != File()) { p.setFolder (st.folder); p.setArchive (st.arcFile, st.adir, st.selName); }
+        else if (st.net) { p.setFolder (st.folder); p.setNet (st.netIp); }
+        else p.setFolder (st.folder, st.sel);
+    };
+    const St a = grab (left), b = grab (right);
+    apply (left, b);
+    apply (right, a);
+    // panel, z ktorého spojenie odišlo, si ho nemá pamätať (inak by v lište diskov ostalo FTP)
+    if (a.s != nullptr && ! left.isRemote()) left.forgetSession (a.s);
+    if (b.s != nullptr && ! right.isRemote()) right.forgetSession (b.s);
     setActive (act == &left ? right : left);   // kurzor ostane na tom istom obsahu
+    updateNetDetail();
     saveState();
 }
 
