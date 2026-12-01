@@ -1100,6 +1100,17 @@ void Commander::showFile (const File& f)
     if (p != act) setActive (*p);
 }
 
+void Commander::showFolder (const File& dir, const File& select)
+{
+    if (! dir.isDirectory()) return;
+    CmdPanel* p = act;
+    for (auto* q : { &left, &right })
+        if (! q->isVirtual() && q->getFolder() == dir) { p = q; break; }
+    p->setFolder (dir, select);
+    if (p != act) setActive (*p);
+    p->grabKeyboardFocus();
+}
+
 void Commander::swapPanels()
 {
     if (busy()) return;

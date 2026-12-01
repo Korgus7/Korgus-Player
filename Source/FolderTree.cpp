@@ -216,6 +216,7 @@ void FolderTree::showItemMenu (const File& f)
     if (fav && favorites.indexOf (f) > 0) m.addItem (2, tr ("Posunúť vyššie"));
     m.addItem (3, tr ("Ukázať v Prieskumníkovi"));
     m.addItem (4, tr ("Kopírovať cestu"));
+    if (onOpenInCommander) m.addItem (8, tr ("Otvoriť v Commanderi") + "\tF3");
     m.addSeparator();
     m.addItem (5, tr ("Nový priečinok…"));
     const bool root = f.getParentDirectory() == f;
@@ -236,6 +237,7 @@ void FolderTree::showItemMenu (const File& f)
             if (i > 0) sp->favorites.swap (i, i - 1);
         }
         else if (r == 3) { f.revealToUser(); return; }
+        else if (r == 8) { if (sp->onOpenInCommander) sp->onOpenInCommander (f); return; }
         else if (r == 4) { SystemClipboard::copyTextToClipboard (f.getFullPathName()); return; }
         else if (r == 5)
         {

@@ -1,4 +1,5 @@
 #include "PreviewPane.h"
+#include "MidiRender.h"
 #include "ExtraFormats.h"
 #include "FormatInfo.h"
 #include "WinImaging.h"
@@ -200,8 +201,10 @@ void PreviewPane::mouseDoubleClick (const MouseEvent& e)
 
 void PreviewPane::updateSelectionButtons()
 {
-    const bool on = mode == Mode::Audio && selA >= 0 && selB > selA;
+    const bool on = (mode == Mode::Audio || mode == Mode::Midi) && selA >= 0 && selB > selA;
     for (auto* b : { &loopB, &saveSelB, &clearSelB }) b->setVisible (on);
+    if (mode == Mode::Midi) loopB.setVisible (false);   // MIDI: len uložiť do WAV
+    saveSelB.setButtonText (mode == Mode::Midi ? tr ("Uložiť výrez do WAV") : tr ("Uložiť výrez"));
 }
 
 void PreviewPane::clearSelection()
@@ -213,8 +216,55 @@ void PreviewPane::clearSelection()
     repaint (waveArea().expanded (0, 40));
 }
 
+void PreviewPane::saveMidiSelection()
+{
+    if (selA < 0 || selB <= selA || current == File() || midiRendering) return;
+    const double len = midi.getLength();
+    const double a = selA * len, b = selB * len;
+    const auto seq = std::make_shared<MidiMessageSequence> (midi.getSequence());
+    const File src = current;
+    Component::SafePointer<PreviewPane> sp (this);
+    auto go = [sp, seq, a, b, src]
+    {
+        if (sp == nullptr) return;
+        sp->midiRendering = true;
+        if (sp->onFileCreated) sp->onFileCreated ({}, tr ("Ukladám výrez MIDI do WAV…"));
+        Thread::launch ([sp, seq, a, b, src]
+        {
+            const auto out = src.getParentDirectory().getNonexistentChildFile (src.getFileNameWithoutExtension() + "_vyrez", ".wav", false);
+            String err;
+            const bool ok = midirender::render (*seq, a, b, out, err);
+            MessageManager::callAsync ([sp, ok, out, err, a, b]
+            {
+                if (sp == nullptr) return;
+                sp->midiRendering = false;
+                if (sp->onFileCreated)
+                    sp->onFileCreated (ok ? out : File(), ok ? tr ("Výrez MIDI uložený: ") + out.getFileName() + " (" + String (b - a, 1) + " s)"
+                                                         : tr ("Výrez MIDI sa nepodarilo uložiť: ") + err);
+            });
+        });
+    };
+    if (midirender::hasBank()) { go(); return; }
+    // prvé použitie: zvuková banka (GeneralUser GS, 32 MB)
+    AlertWindow::showAsync (MessageBoxOptions().withTitle (tr ("Zvuková banka"))
+                                .withMessage (tr ("Na uloženie MIDI do WAV treba zvukovú banku nástrojov (GeneralUser GS, 32 MB). Stiahne sa len raz. Stiahnuť teraz?"))
+                                .withButton (tr ("Stiahnuť")).withButton (tr ("Zrušiť")).withAssociatedComponent (this),
+                            [sp, go] (int r)
+    {
+        if (sp == nullptr || r != 1) return;
+        if (sp->onFileCreated) sp->onFileCreated ({}, tr ("Sťahujem zvukovú banku (32 MB)…"));
+        midirender::downloadBank ([sp, go] (String err)
+        {
+            if (sp == nullptr) return;
+            if (err.isNotEmpty()) { if (sp->onFileCreated) sp->onFileCreated ({}, err); return; }
+            go();
+        });
+    });
+}
+
 void PreviewPane::saveSelection()
 {
+    if (mode == Mode::Midi) { saveMidiSelection(); return; }
     if (selA < 0 || selB <= selA || current == File()) return;
     AudioFormatManager fm;
     registerAllFormats (fm);
@@ -287,6 +337,7 @@ void PreviewPane::show (const File& f)
     {
         mode = Mode::Audio;
         startAudio (f);
+        if (autoPlay && ! quiet && ! playingThis()) { player.play (f); startTimerHz (30); }
     }
     else if (k == Kind::Midi)
     {
@@ -298,8 +349,8 @@ void PreviewPane::show (const File& f)
             const auto& sm = midi.getSummary();
             const auto dot = tr (" · ");
             infoLine = timeText (sm.length) + dot + String (sm.tracks) + tr (" stôp") + dot
-                     + String (sm.notes) + tr (" nôt") + dot + size;
-            if (quiet) {}
+                     + String (sm.notes) + tr (" nôt") + dot + size + dot + tr ("ťahaním vyber úsek a ulož ho do WAV");
+            if (quiet || ! autoPlay) {}
             else if (player.stop(), midi.play (0.0)) startTimerHz (30);   // hudba (WAV) sa zastavi, aby nehrali obe
             else infoLine << dot << tr ("MIDI výstup sa nedá otvoriť");
         }
@@ -536,7 +587,7 @@ void PreviewPane::mouseDown (const MouseEvent& e)
     if ((mode == Mode::Audio || mode == Mode::Midi) && waveArea().contains (e.getPosition()))
     {
         selecting = false;
-        if (mode == Mode::Audio && selA >= 0 && ! e.mods.isShiftDown()) clearSelection();
+        if ((mode == Mode::Audio || mode == Mode::Midi) && selA >= 0 && ! e.mods.isShiftDown()) clearSelection();
         seekFromMouse (e.x);
     }
 }
@@ -552,7 +603,19 @@ void PreviewPane::mouseDrag (const MouseEvent& e)
         return;
     }
     if (! ((mode == Mode::Audio || mode == Mode::Midi) && waveArea().contains (e.getMouseDownPosition()))) return;
-    if (mode == Mode::Midi) { seekFromMouse (e.x); return; }
+    if (mode == Mode::Midi)
+    {
+        // ťahanie = výber úseku (uloží sa do WAV), kliknutie = presun prehrávania
+        if (! selecting && std::abs (e.getDistanceFromDragStartX()) < 4) return;
+        selecting = true;
+        const auto wa = waveArea();
+        auto frac = [&wa] (int x) { return jlimit (0.0, 1.0, (x - wa.getX()) / (double) jmax (1, wa.getWidth())); };
+        selA = jmin (frac (e.getMouseDownX()), frac (e.x));
+        selB = jmax (frac (e.getMouseDownX()), frac (e.x));
+        updateSelectionButtons();
+        repaint();
+        return;
+    }
     if (draggingView)
     {
         const auto ov = overviewArea();
@@ -597,6 +660,11 @@ void PreviewPane::mouseUp (const MouseEvent&)
     }
     if (! selecting) return;
     selecting = false;
+    if (mode == Mode::Midi)
+    {
+        if ((selB - selA) * waveArea().getWidth() < 3) clearSelection();
+        return;
+    }
     if ((fracToX (selB) - fracToX (selA)) < 3) { clearSelection(); return; }
     selA = snapToZero (selA); selB = jmax (selA, snapToZero (selB));
     // po výbere hneď hrať úsek dokola
@@ -708,6 +776,16 @@ void PreviewPane::paintMidi (Graphics& g)
         const auto c = Colour::fromHSV ((float) ((n.channel - 1) % 16) / 16.0f, 0.45f, 0.9f, 1.0f);
         g.setColour (n.start <= pos ? c : c.withAlpha (0.45f));
         g.fillRect (x1, y, jmax (1.5f, x2 - x1), jmax (1.0f, noteH - 0.5f));
+    }
+    if (selA >= 0 && selB > selA)
+    {
+        // vybraný úsek (uloží sa do WAV)
+        const int x0 = wa.getX() + (int) (wa.getWidth() * selA), x1 = wa.getX() + (int) (wa.getWidth() * selB);
+        g.setColour (col::gold.withAlpha (0.16f));
+        g.fillRect (x0, wa.getY(), jmax (1, x1 - x0), wa.getHeight());
+        g.setColour (col::gold);
+        g.fillRect (x0, wa.getY(), 2, wa.getHeight());
+        g.fillRect (x1 - 2, wa.getY(), 2, wa.getHeight());
     }
     const int split = wa.getX() + (int) (wa.getWidth() * pos / len);
     g.setColour (col::text.withAlpha (0.85f));

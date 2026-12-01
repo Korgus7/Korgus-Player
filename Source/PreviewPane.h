@@ -30,6 +30,7 @@ public:
     void togglePlay();
     bool isAudio() const { return mode == Mode::Audio || mode == Mode::Midi; }
     void stopPlayback() { midi.stop(); repaint(); }
+    void stopMidi() { midi.rewind(); repaint(); }   // tlačidlo Stop
     void playerChanged();   // volá MainComponent pri zmene prehrávača
 
     void paint (Graphics& g) override;
@@ -42,6 +43,11 @@ public:
     double getVideoPosition() const;
     std::function<void (int)> onRating, onLabel;
     std::function<void()> onOpenLarge;   // klik na veľký náhľad = otvoriť na celú obrazovku
+    bool autoPlay = false;               // skladba / MIDI začne hrať hneď po kliknutí
+    bool isMidiPlaying() { return mode == Mode::Midi && midi.isPlaying(); }
+    bool isMidiMode() const { return mode == Mode::Midi; }
+    void saveMidiSelection();            // výrez MIDI → WAV (zvuková banka sa stiahne pri prvom použití)
+    bool midiRendering = false;
     bool quietNext = false;              // najbližší súbor (po spustení programu) sa sám nespustí
     void setMetaStore (MetaStore* m) { meta = m; }
     static constexpr int infoH = 128;

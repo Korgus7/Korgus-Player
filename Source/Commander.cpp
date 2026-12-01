@@ -226,8 +226,16 @@ void CmdPanel::calcDirSize (int i)
     });
 }
 
+Rectangle<int> CmdPanel::attrColumn (Rectangle<int> row) const
+{
+    row = row.reduced (4, 0);
+    if (! owner.showAttrCol || net || row.getWidth() < 420) return {};
+    return row.removeFromRight (roundToInt (46.0f * owner.fontSize / 13.5f));
+}
+
 void CmdPanel::columns (Rectangle<int> row, Rectangle<int>& name, Rectangle<int>& ext, Rectangle<int>& size, Rectangle<int>& date) const
 {
+    if (const auto a = attrColumn (row); a.getWidth() > 0) row.setRight (a.getX() + 4);   // miesto pre Atr.
     row = row.reduced (4, 0);
     const bool narrow = row.getWidth() < 420;
     const float k = owner.fontSize / 13.5f;
@@ -691,6 +699,7 @@ void CmdPanel::reload()
         en.dir = e.isDirectory();
         en.name = flat ? en.file.getRelativePathFrom (folder) : en.file.getFileName();
         en.mod = e.getModificationTime();
+        if (owner.showAttrCol) en.attrs = winshell::getAttributes (en.file);
         if (en.dir) en.colour = kindColour (Kind::Folder);
         else
         {
@@ -1273,9 +1282,22 @@ void CmdPanel::paint (Graphics& g)
         const Rectangle<int> rs[] = { n, x, s, d };
         const char* titles[] = { "Názov", "Prípona", "Veľkosť", "Dátum" };
         const char* netTitles[] = { "Zariadenie", "IP", "Výrobca", "Služby" };
-        g.setColour (col::line.brighter (0.3f));
+        // deliace čiary: výrazné, pod myšou zvýraznené (dajú sa chytiť a ťahať)
         for (int i = 1; i < 4; ++i)
-            if (rs[i].getWidth() > 0) g.fillRect (rs[i].getX() - 2, headArea().getY() + 3, 1, headArea().getHeight() - 6);
+            if (rs[i].getWidth() > 0)
+            {
+                const bool hot = hoverSep == i - 1 || colDrag == i - 1;
+                g.setColour (hot ? col::gold : col::text.withAlpha (0.45f));
+                g.fillRect (rs[i].getX() - (hot ? 3 : 2), headArea().getY() + 2, hot ? 3 : 2, headArea().getHeight() - 4);
+            }
+        if (const auto ac = attrColumn (headArea().withTrimmedRight (12)); ac.getWidth() > 0 && ! isNetHostList())
+        {
+            g.setColour (col::text.withAlpha (0.45f));
+            g.fillRect (ac.getX() - 2, headArea().getY() + 2, 2, headArea().getHeight() - 4);
+            g.setColour (col::text);
+            g.setFont (FontOptions (12.5f));
+            g.drawText (tr ("Atr."), ac.withTrimmedLeft (4), Justification::centredLeft, true);
+        }
         g.setFont (FontOptions (12.5f));
         for (int i = 0; i < 4; ++i)
         {
@@ -1397,6 +1419,13 @@ void CmdPanel::paint (Graphics& g)
             g.drawText (e.dir ? (ds != dirSizes.end() && ! e.up ? groupDigits (ds->second) : String ("<DIR>")) : groupDigits (e.size), s, Justification::centredRight, true);
             if (d.getWidth() > 0 && ! e.up)
                 g.drawText (e.mod.formatted ("%d.%m.%Y %H:%M"), d, Justification::centredRight, true);
+            if (const auto ac = attrColumn (row); ac.getWidth() > 0 && ! e.up && e.attrs >= 0)
+            {
+                // ako v TC: r = len na čítanie, a = archív, h = skrytý, s = systémový
+                String a;
+                a << ((e.attrs & 1) ? "r" : "-") << ((e.attrs & 32) ? "a" : "-") << ((e.attrs & 2) ? "h" : "-") << ((e.attrs & 4) ? "s" : "-");
+                g.drawText (a, ac.withTrimmedLeft (6), Justification::centredLeft, true);
+            }
         }
     }
     if (dropHover)
@@ -1682,12 +1711,13 @@ int CmdPanel::separatorAt (Point<int> p) const
     columns (headArea().withTrimmedRight (12), n, x, s, d);
     const Rectangle<int> rs[] = { x, s, d };
     for (int i = 0; i < 3; ++i)
-        if (rs[i].getWidth() > 0 && std::abs (p.x - (rs[i].getX() - 2)) <= 4) return i;
+        if (rs[i].getWidth() > 0 && std::abs (p.x - (rs[i].getX() - 2)) <= 6) return i;   // širšia zóna – ľahšie sa chytí
     return -1;
 }
 
 void CmdPanel::mouseMove (const MouseEvent& e)
 {
+    if (const int hs = separatorAt (e.getPosition()); hs != hoverSep) { hoverSep = hs; repaint (headArea()); }
     setMouseCursor (separatorAt (e.getPosition()) >= 0 ? MouseCursor::LeftRightResizeCursor
                     : ((net && netEditArea().contains (e.getPosition())) || copyPathArea().contains (e.getPosition())) ? MouseCursor::PointingHandCursor
                     : MouseCursor::NormalCursor);
@@ -1847,6 +1877,7 @@ Commander::Commander (PropertiesFile& s) : settings (s)
     showExtCol = settings.getBoolValue ("kcColExt", true);
     showSizeCol = settings.getBoolValue ("kcColSize", true);
     showDateCol = settings.getBoolValue ("kcColDate", true);
+    showAttrCol = settings.getBoolValue ("kcColAttr", false);
     quickLetters = settings.getBoolValue ("kcQuickLetters", false);
     showCmdLine = settings.getBoolValue ("kcCmdLine", true);
     cmdLine.setVisible (showCmdLine);
@@ -1929,6 +1960,7 @@ void Commander::showViewMenu (Component* target)
     cols.addItem (50, tr ("Prípona"), true, showExtCol);
     cols.addItem (51, tr ("Veľkosť"), true, showSizeCol);
     cols.addItem (52, tr ("Dátum"), true, showDateCol);
+    cols.addItem (55, tr ("Atribúty (Atr.)"), true, showAttrCol);
     look.addSubMenu (tr ("Písmo"), fonts);
     look.addSubMenu (tr ("Farba označených súborov"), colours);
     look.addSubMenu (tr ("Stĺpce"), cols);
@@ -1997,6 +2029,7 @@ void Commander::showViewMenu (Component* target)
             if (r == 50) sp->showExtCol = ! sp->showExtCol;
             if (r == 51) sp->showSizeCol = ! sp->showSizeCol;
             if (r == 52) sp->showDateCol = ! sp->showDateCol;
+            if (r == 55) { sp->showAttrCol = ! sp->showAttrCol; sp->left.reload(); sp->right.reload(); }
             if (r == 53) sp->quickLetters = ! sp->quickLetters;
             if (r == 54) { sp->showCmdLine = ! sp->showCmdLine; sp->settings.setValue ("kcCmdLine", sp->showCmdLine); sp->cmdLine.setVisible (sp->showCmdLine); sp->resized(); sp->repaint(); }
             if (r >= 60 && r <= 63 && sp->onAppearance) { sp->onAppearance (r - 59); return; }
@@ -2005,6 +2038,7 @@ void Commander::showViewMenu (Component* target)
             sp->settings.setValue ("kcColExt", sp->showExtCol);
             sp->settings.setValue ("kcColSize", sp->showSizeCol);
             sp->settings.setValue ("kcColDate", sp->showDateCol);
+            sp->settings.setValue ("kcColAttr", sp->showAttrCol);
             sp->settings.setValue ("kcQuickLetters", sp->quickLetters);
             sp->applyLook();
             sp->focusActive();

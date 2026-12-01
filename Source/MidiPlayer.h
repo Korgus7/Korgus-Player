@@ -27,6 +27,8 @@ public:
 
     bool play (double fromSeconds);   // false = nie je MIDI výstup
     void stop();
+    void rewind() { stop(); pausedPos = 0; }   // Stop: zastaviť a na začiatok
+    const MidiMessageSequence& getSequence() const { return seq; }
     bool isPlaying();
     double getPosition();
     double getLength() const { return summary.length; }

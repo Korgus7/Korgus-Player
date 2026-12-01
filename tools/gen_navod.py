@@ -110,6 +110,7 @@ sec('hudba','Hudba a samply','Music and samples',
      (K('Ctrl','←')+' / '+K('Ctrl','→')+' predošlá / ďalšia skladba, fungujú aj multimediálne klávesy.',K('Ctrl','←')+' / '+K('Ctrl','→')+' previous / next track, media keys work too.'),
      (K('Q')+' pridá skladbu do <b>fronty</b> – zahrá sa ako ďalšia.',K('Q')+' adds a track to the <b>queue</b> – it plays next.'),
      ('<b>Opakovanie</b>: vypnuté / celý zoznam / jedna skladba. <b>Náhodné poradie</b> vedľa neho.','<b>Repeat</b>: off / whole list / one track. <b>Shuffle</b> next to it.'),
+     ('<b>Auto</b> (autoplay) – keď je zapnuté, skladba alebo MIDI začne hrať hneď po kliknutí. Pri spustení programu nič nehrá.','<b>Auto</b> (autoplay) – when on, a track or MIDI starts playing right after clicking. Nothing plays when the program starts.'),
      ('Pri zvukoch sa zobrazí <b>obal albumu</b>, interpret a názov skladby.','For music you see the <b>album cover</b>, artist and title.')])+
  H('BPM, tónina a tempo','BPM, key and tempo')+
  P('Pri samploch a loopoch program zistí <b>tempo (BPM)</b> a <b>tóninu</b> (napr. „124 BPM · a mol“). Tlačidlo <b>♩ Tempo</b> v prehrávači nastaví tempo tvojej skladby – krátke loopy so známym BPM sa potom prehrajú v ňom (mení sa aj výška, ako „re-pitch“ v DAW).','For samples and loops the program detects <b>tempo (BPM)</b> and <b>key</b> (e.g. “124 BPM · A minor”). The <b>♩ Tempo</b> button sets your song tempo – short loops with known BPM then play at it (pitch changes too, like “re-pitch” in a DAW).')+
@@ -124,7 +125,7 @@ sec('hudba','Hudba a samply','Music and samples',
  H('Export zoznamu','Exporting a list')+
  P('Pravý klik → <b>Exportovať zoznam priečinka do tabuľky (CSV)</b> – názov, typ, veľkosť, dĺžka, BPM, tónina, formát, hodnotenie a dátum. Otvoríš v Exceli alebo LibreOffice.','Right-click → <b>Export folder list to a spreadsheet (CSV)</b> – name, type, size, length, BPM, key, format, rating and date. Opens in Excel or LibreOffice.')+
  H('MIDI','MIDI')+
- P('MIDI súbory sa prehrajú cez syntetizátor Windows (alebo tvoj MIDI výstup) a v náhľade uvidíš noty ako piano roll.','MIDI files play through the Windows synth (or your MIDI output) and the preview shows the notes as a piano roll.'))
+ P('MIDI súbory sa prehrajú cez syntetizátor Windows (alebo tvoj MIDI výstup) a v náhľade uvidíš noty ako piano roll. <b>Potiahni myšou po notách</b> – vyberieš úsek a <b>Uložiť výrez do WAV</b> ho uloží ako zvuk vedľa pôvodného súboru. Pri prvom použití sa stiahne zvuková banka nástrojov (GeneralUser GS, 32 MB). Do MP3 ho potom prevedieš cez <b>Previesť do iného formátu</b>.','MIDI files play through the Windows synth (or your MIDI output) and the preview shows the notes as a piano roll. <b>Drag across the notes</b> to select a part and <b>Save selection to WAV</b> saves it as audio next to the original file. The first time, an instrument sound bank is downloaded (GeneralUser GS, 32 MB). Convert it to MP3 with <b>Convert to another format</b>.'))
 
 sec('video','Video a filmy','Video and films',
  P('MP4, MKV, AVI, MOV, WMV, WebM, M2TS/MTS (kamery, Blu-ray), aj 4K a HEVC.','MP4, MKV, AVI, MOV, WMV, WebM, M2TS/MTS (camcorders, Blu-ray), 4K and HEVC included.')+

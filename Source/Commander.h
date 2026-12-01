@@ -104,7 +104,7 @@ class Commander;
 class CmdPanel : public Component, public DragAndDropTarget, public FileDragAndDropTarget, private ScrollBar::Listener
 {
 public:
-    struct Entry { File file; String name, ext; bool dir = false, up = false; int64 size = 0; Time mod; Colour colour; bool hidden = false; String rpath; int hostIdx = -1; };
+    struct Entry { File file; String name, ext; bool dir = false, up = false; int64 size = 0; Time mod; Colour colour; bool hidden = false; String rpath; int hostIdx = -1; int attrs = -1; };
 
     explicit CmdPanel (Commander& owner);
     ~CmdPanel() override;
@@ -135,6 +135,9 @@ public:
     bool hasName (const String& n) const;
     String displayPath() const;
     String displayPathRaw() const;
+    Rectangle<int> attrColumn (Rectangle<int> row) const;   // stĺpec Atr. úplne vpravo (ak je zapnutý)
+    int hoverSep = -1;                    // deliaca čiara v hlavičke pod myšou
+    void mouseExit (const MouseEvent&) override { if (hoverSep >= 0) { hoverSep = -1; repaint (headArea()); } }
 
     // archív ako priečinok
     bool isArchive() const { return arc != File(); }
@@ -353,7 +356,7 @@ public:
     // vzhľad a správanie (menu pod ozubeným kolieskom)
     float fontSize = 13.5f;
     Colour markColour { 0xffe5605a };
-    bool showExtCol = true, showSizeCol = true, showDateCol = true, quickLetters = false, showCmdLine = true;
+    bool showExtCol = true, showSizeCol = true, showDateCol = true, quickLetters = false, showCmdLine = true, showAttrCol = false;
     int colW[3] = { 56, 100, 118 };       // šírky stĺpcov Prípona, Veľkosť, Dátum (ťahaním v hlavičke)
     void applyLook();
     int thumbSide = 110;
@@ -377,6 +380,7 @@ public:
     // sieť v paneli (Sieť v lište diskov) a podrobnosti / kamera v druhom paneli
     void openNet();
     void showFile (const File& f);        // otvoriť priečinok súboru a označiť ho (napr. prijatý z mobilu)
+    void showFolder (const File& dir, const File& select = {});   // priečinok v aktívnom paneli (alebo v paneli, kde už je)
     void toggleNet();
     void swapPanels();
     void zoom (int dir);

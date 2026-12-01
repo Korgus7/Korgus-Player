@@ -11,14 +11,23 @@ static String tt (double s)
 
 PlayerBar::PlayerBar (AudioPlayer& p) : player (p)
 {
-    for (auto* b : { &prevB, &playB, &stopB, &nextB, &repeatB, &shuffleB })
+    for (auto* b : { &prevB, &playB, &stopB, &nextB, &repeatB, &shuffleB, &autoB })
     {
         b->setWantsKeyboardFocus (false);
         addAndMakeVisible (*b);
     }
+    autoB.setText ("Auto");
+    autoB.onClick = [this]
+    {
+        const bool on = ! autoB.isActive();
+        autoB.setActive (on);
+        if (onAutoPlay) onAutoPlay (on);
+        if (onInfo) onInfo (on ? tr ("Autoplay zapnutý – skladba alebo MIDI začne hrať hneď po kliknutí")
+                               : tr ("Autoplay vypnutý – prehráš medzerníkom alebo klikom do vlny"));
+    };
     prevB.onClick = [this] { player.previous(); };
-    playB.onClick = [this] { player.togglePause(); };
-    stopB.onClick = [this] { player.stop(); };
+    playB.onClick = [this] { if (onTogglePlay && onTogglePlay()) return; player.togglePause(); };
+    stopB.onClick = [this] { player.stop(); if (onStop) onStop(); };
     nextB.onClick = [this] { player.next(); };
     repeatB.onClick = [this]
     {
@@ -68,7 +77,7 @@ void PlayerBar::update()
     shuffleB.setActive (player.shuffle);
     volume.setValue (player.getVolume(), dontSendNotification);
     const bool has = player.getCount() > 0;
-    for (auto* b : { &prevB, &stopB, &nextB }) b->setEnabled (has);
+    for (auto* b : { &prevB, &nextB }) b->setEnabled (has);
     if (player.isPlaying()) startTimerHz (10); else stopTimer();
     repaint();
 }
@@ -103,6 +112,7 @@ void PlayerBar::resized()
     auto r = getLocalBounds().reduced (6, 5);
     // vlavo: prehravac, za nim opakovanie a nahodne poradie
     for (auto* b : { &prevB, &playB, &stopB, &nextB, &repeatB, &shuffleB }) b->setBounds (r.removeFromLeft (r.getHeight() + 4).withTrimmedRight (4));
+    autoB.setBounds (r.removeFromLeft (autoB.idealWidth (r.getHeight()) + 4).withTrimmedRight (4));
     r.removeFromLeft (6);
     volume.setBounds (r.removeFromRight (100).reduced (0, 4));
     r.removeFromRight (6);

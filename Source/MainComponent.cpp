@@ -224,6 +224,11 @@ MainComponent::MainComponent (const String& commandLine)
         settings().setValue ("volume", player.getVolume());
     };
     playerBar.onInfo = [this] (const String& m) { message (m); };
+    playerBar.onStop = [this] { preview.stopMidi(); };
+    playerBar.onTogglePlay = [this] { if (! preview.isMidiMode()) return false; preview.togglePlay(); return true; };
+    preview.autoPlay = settings().getBoolValue ("autoPlay", false);
+    playerBar.setAutoPlay (preview.autoPlay);
+    playerBar.onAutoPlay = [this] (bool on) { preview.autoPlay = on; settings().setValue ("autoPlay", on); };
     playerBar.onShowTrack = [this] (const File& f)
     {
         if (f.getParentDirectory() != grid.getFolder()) openFolder (f.getParentDirectory(), f);
@@ -257,7 +262,7 @@ MainComponent::MainComponent (const String& commandLine)
     preview.onFileCreated = [this] (const File& f, const String& m)
     {
         if (f.existsAsFile()) { const auto keep = grid.getSelectedFile(); grid.reload(); grid.selectFile (keep); }
-        message (m, ! f.existsAsFile());
+        message (m, ! f.existsAsFile() && ! m.endsWith (String::fromUTF8 ("\xe2\x80\xa6")));   // „…“ = práve prebieha, nie chyba
     };
     preview.onSnapshot = [this] (const File& out)
     {
@@ -277,6 +282,14 @@ MainComponent::MainComponent (const String& commandLine)
 
     tree.onFolderSelected = [this] (const File& f) { openFolderIn (activeGrid(), f); };
     tree.setFontSize ((float) settings().getDoubleValue ("treeFont", 13.5));
+    tree.onOpenInCommander = [this] (const File& d)
+    {
+        setCommander (true);
+        MessageManager::callAsync ([sp = Component::SafePointer<MainComponent> (this), d]
+        {
+            if (sp != nullptr && sp->commander != nullptr) sp->commander->showFolder (d);
+        });
+    };
     tree.onFontSizeChanged = [this] (float f) { settings().setValue ("treeFont", (double) f); };
     {
         Array<File> favs;
@@ -3117,13 +3130,25 @@ bool MainComponent::keyPressed (const KeyPress& key)
     if (mods.isCtrlDown() && k == KeyPress::rightKey) { player.next(); return true; }
     if (mods.isCtrlDown() && k == KeyPress::leftKey) { player.previous(); return true; }
     if (k == KeyPress::playKey) { player.togglePause(); return true; }
-    if (k == KeyPress::stopKey) { player.stop(); return true; }
+    if (k == KeyPress::stopKey) { player.stop(); preview.stopMidi(); return true; }
     if (k == KeyPress::fastForwardKey) { player.next(); return true; }
     if (k == KeyPress::rewindKey) { player.previous(); return true; }
     if (k == KeyPress::deleteKey && ! mods.isAnyModifierKeyDown()) { deleteMarked(); return true; }
     if (k == KeyPress::F2Key && mods.isCtrlDown()) { batchRenameDialog(); return true; }
     if (k == KeyPress::F2Key) { renameSelected(); return true; }
     if (k == KeyPress::F3Key && viewFromKc && ! kcMode) { setCommander (true); return true; }   // F3 z Commandera: druhe F3 vrati spat
+    if (k == KeyPress::F3Key && ! kcMode)
+    {
+        // F3 v Playeri: Commander v tom istom priečinku, kurzor na tom istom súbore (F3 na súbore ho vráti do Playera)
+        const File sel = grid.getSelectedFile();
+        const File dir = grid.isListMode() && sel.exists() ? sel.getParentDirectory() : grid.getFolder();   // výsledky hľadania: priečinok súboru
+        setCommander (true);
+        MessageManager::callAsync ([sp = Component::SafePointer<MainComponent> (this), dir, sel]
+        {
+            if (sp != nullptr && sp->commander != nullptr) sp->commander->showFolder (dir, sel);
+        });
+        return true;
+    }
     if (mods.isCtrlDown() && mods.isShiftDown() && (k == 'N' || k == 'n')) { newFolder(); return true; }
     if ((k == 'v' || k == 'V') && ! mods.isAnyModifierKeyDown()) { grid.toggleMode(); return true; }
     if (k == KeyPress::F11Key)

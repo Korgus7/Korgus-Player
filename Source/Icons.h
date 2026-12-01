@@ -221,6 +221,7 @@ public:
 
     void setIcon (Icon i) { icon = i; repaint(); }
     void setActive (bool a) { active = a; repaint(); }
+    bool isActive() const { return active; }
     void setText (const String& t) { text = t; repaint(); }
     void setMaxIcon (float m) { maxIcon = m; repaint(); }
     int idealWidth (int h) const { const float s = jmin ((float) h - 10.0f, maxIcon); return text.isEmpty() ? h + 8 : roundToInt (s) + 20 + GlyphArrangement::getStringWidthInt (FontOptions (13.5f), text); }

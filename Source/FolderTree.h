@@ -20,6 +20,7 @@ public:
     File folderAt (Point<int> pInTree) const;   // priečinok pod bodom (pri ťahaní súborov)
 
     std::function<void (const File&)> onFolderSelected;
+    std::function<void (const File&)> onOpenInCommander;
 
     // obľúbené priečinky (hore v strome)
     void setFavorites (const Array<File>& favs);

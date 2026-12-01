@@ -15,6 +15,10 @@ public:
     std::function<void()> onSettingsChanged;
     std::function<void (const String&)> onInfo;
     std::function<void (const File&)> onShowTrack;
+    std::function<void()> onStop;                 // zastaviť aj MIDI v náhľade
+    std::function<bool()> onTogglePlay;           // MIDI v náhľade: true = vybavené
+    std::function<void (bool)> onAutoPlay;        // prepínač Autoplay
+    void setAutoPlay (bool on) { autoB.setActive (on); }
 
     void paint (Graphics& g) override;
     void resized() override;
@@ -31,7 +35,8 @@ private:
                stopB { Icon::Stop, tr ("Zastaviť") },
                nextB { Icon::Next, tr ("Ďalšia skladba (Ctrl+→)") },
                repeatB { Icon::Repeat, tr ("Opakovanie: vypnuté / celý zoznam / jedna skladba") },
-               shuffleB { Icon::Shuffle, tr ("Náhodné poradie") };
+               shuffleB { Icon::Shuffle, tr ("Náhodné poradie") },
+               autoB { Icon::Play, tr ("Autoplay: skladba alebo MIDI začne hrať hneď po kliknutí") };
     Slider volume;
     TextButton tempoB;
 public:
