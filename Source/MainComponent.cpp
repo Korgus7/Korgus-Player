@@ -285,7 +285,8 @@ MainComponent::MainComponent (const String& commandLine)
     tree.onOpenInCommander = [this] (const File& d)
     {
         setCommander (true);
-        MessageManager::callAsync ([sp = Component::SafePointer<MainComponent> (this), d]
+        Component::SafePointer<MainComponent> sp (this);
+        MessageManager::callAsync ([sp, d]
         {
             if (sp != nullptr && sp->commander != nullptr) sp->commander->showFolder (d);
         });
@@ -3143,7 +3144,8 @@ bool MainComponent::keyPressed (const KeyPress& key)
         const File sel = grid.getSelectedFile();
         const File dir = grid.isListMode() && sel.exists() ? sel.getParentDirectory() : grid.getFolder();   // výsledky hľadania: priečinok súboru
         setCommander (true);
-        MessageManager::callAsync ([sp = Component::SafePointer<MainComponent> (this), dir, sel]
+        Component::SafePointer<MainComponent> sp (this);
+        MessageManager::callAsync ([sp, dir, sel]
         {
             if (sp != nullptr && sp->commander != nullptr) sp->commander->showFolder (dir, sel);
         });
