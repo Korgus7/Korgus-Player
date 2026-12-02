@@ -230,7 +230,7 @@ Rectangle<int> CmdPanel::attrColumn (Rectangle<int> row) const
 {
     row = row.reduced (4, 0);
     if (! owner.showAttrCol || net || row.getWidth() < 420) return {};
-    return row.removeFromRight (roundToInt (46.0f * owner.fontSize / 13.5f));
+    return row.removeFromRight (roundToInt (36.0f * owner.fontSize / 13.5f));   // "-a--" + maly okraj
 }
 
 void CmdPanel::columns (Rectangle<int> row, Rectangle<int>& name, Rectangle<int>& ext, Rectangle<int>& size, Rectangle<int>& date) const
