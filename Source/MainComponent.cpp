@@ -1,5 +1,6 @@
 #include <BinaryData.h>
 #include "MainComponent.h"
+#include "ShellIcons.h"
 #include <set>
 #include "Updater.h"
 #include "StartLog.h"
@@ -58,7 +59,11 @@ MainComponent::MainComponent (const String& commandLine)
     commander->quickPreview = [this]() -> Component* { preview.setVisible (true); return &preview; };
     commander->quickShow = [this] (const File& f) { preview.show (f); };
     commander->quickDone = [this] (Component*) { preview.show ({}); addChildComponent (preview); preview.setVisible (false); resized(); };
-    kcMode = settings().getBoolValue ("kcMode", false);   // hneď, aby sa pri štarte v KC nič samo neprehralo
+    shellicons::enabled = settings().getBoolValue ("winIcons", true);
+    // subor otvoreny z Prieskumnika (napr. MP3) sa ukaze v Playeri, aj ked bol naposledy zapnuty Commander
+    const File argFile (File::isAbsolutePath (commandLine.unquoted().trim()) ? commandLine.unquoted().trim() : String());
+    startedWithFile = argFile.existsAsFile();
+    kcMode = settings().getBoolValue ("kcMode", false) && ! startedWithFile;   // hneď, aby sa pri štarte v KC nič samo neprehralo
     modeButton.onChange = [this] (bool c) { setCommander (c); };
     addAndMakeVisible (modeButton);
     placesButton.onClick = [this] { showPlacesMenu(); };
@@ -440,8 +445,17 @@ MainComponent::MainComponent (const String& commandLine)
     else openFolder (start, File (settings().getValue ("lastFile")));
     startlog::mark ("priečinok otvorený: " + start.getFullPathName());
 
-    if (settings().getBoolValue ("kcMode", false))
-        MessageManager::callAsync ([sp = Component::SafePointer<MainComponent> (this)] { if (sp != nullptr) sp->setCommander (true); });
+    if (settings().getBoolValue ("kcMode", false) && ! startedWithFile)
+    {
+        Component::SafePointer<MainComponent> sp (this);
+        const File dirArg = start.isDirectory() && arg.isNotEmpty() ? start : File();
+        MessageManager::callAsync ([sp, dirArg]
+        {
+            if (sp == nullptr) return;
+            sp->setCommander (true);
+            if (dirArg != File() && sp->commander != nullptr) sp->commander->activePanel().setFolder (dirArg);   // priecinok z Prieskumnika v Commanderi
+        });
+    }
     status.showMessage (tr ("Enter = obrázok na celú obrazovku · V = mriežka/zoznam · Šípky = listovanie · 1–9 = presun do cieľa · Ctrl+1–9 = nastaviť cieľ · Ctrl+Z = späť · Medzerník = prehrať/zastaviť"));
 }
 
@@ -1159,6 +1173,8 @@ void MainComponent::showSettingsMenu()
     look.addSectionHeader (tr ("Jazyk / Language"));
     look.addItem (3, "Slovensky", true, ! english);
     look.addItem (4, "English", true, english);
+    look.addSectionHeader (tr ("Zoznam"));
+    look.addItem (13, tr ("Ikony súborov z Windows"), true, shellicons::enabled);
     m.addSubMenu (tr ("Vzhľad a jazyk"), look);
     m.addSeparator();
     m.addItem (11, tr ("Zvukový výstup…"));
@@ -1201,6 +1217,7 @@ void MainComponent::showSettingsMenu()
         else if (r == 7) sp->checkForUpdates (true);
         else if (r == 8) s.setValue ("autoUpdate", ! s.getBoolValue ("autoUpdate", true));
         else if (r == 11) sp->audioSettingsDialog();
+        else if (r == 13) { shellicons::enabled = ! shellicons::enabled; s.setValue ("winIcons", shellicons::enabled); sp->repaint(); sp->grid.repaint(); sp->grid2.repaint(); }
         else if (r == 12) sp->importDialog();
         else if (r == 10)
         {
@@ -2610,6 +2627,20 @@ void MainComponent::undo()
 }
 
 // ---------------------------------------------------------------- kôš a premenovanie
+
+void MainComponent::openPath (const File& f)
+{
+    if (f.existsAsFile())
+    {
+        if (kcMode) setCommander (false);   // subor (napr. MP3) sa ukaze a prehra v Playeri
+        openFolder (f.getParentDirectory(), f);
+    }
+    else if (f.isDirectory())
+    {
+        if (kcMode && commander != nullptr) commander->activePanel().setFolder (f);
+        else openFolder (f);
+    }
+}
 
 void MainComponent::newFolder()
 {

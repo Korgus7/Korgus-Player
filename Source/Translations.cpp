@@ -9,6 +9,7 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Ikony súborov z Windows", "File icons from Windows" },
         { "Vzhľad a jazyk", "Appearance and language" },
         { "Zvukový výstup…", "Audio output…" },
         { "Otvoriť v Korgus Player z Prieskumníka", "Open in Korgus Player from Explorer" },

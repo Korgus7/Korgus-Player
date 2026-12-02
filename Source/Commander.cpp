@@ -1,5 +1,6 @@
 #include "Commander.h"
 #include "NetWin.h"
+#include "ShellIcons.h"
 
 #if JUCE_WINDOWS
 extern "C" __declspec(dllimport) unsigned long __stdcall GetFileAttributesW (const wchar_t*);
@@ -1305,7 +1306,7 @@ void CmdPanel::paint (Graphics& g)
             String t = tr (isNetHostList() ? netTitles[i] : titles[i]);
             if (i == sortCol && ! net) t << String::fromUTF8 (sortDesc ? " \xe2\x96\xbc" : " \xe2\x96\xb2");
             g.setColour (i == sortCol ? col::text : col::textDim);   // ako v Playeri: vsetky nadpisy vlavo
-            g.drawText (t, rs[i].withTrimmedLeft (i == 0 ? 18 : 8), Justification::centredLeft, true);
+            g.drawText (t, rs[i].withTrimmedLeft (i == 0 ? roundToInt (22.0f * owner.fontSize / 13.5f) + 4 : 8), Justification::centredLeft, true);
         }
     }
 
@@ -1396,11 +1397,19 @@ void CmdPanel::paint (Graphics& g)
             if (e.hidden && ! mk) tc = tc.withAlpha (0.55f);
             Rectangle<int> n, x, s, d;
             columns (row, n, x, s, d);
-            auto iconR = n.removeFromLeft (18).toFloat();
+            auto iconR = n.removeFromLeft (roundToInt (22.0f * owner.fontSize / 13.5f)).toFloat();
             if (e.up)
             {
                 g.setColour (col::textDim);
                 g.drawText (String::fromUTF8 ("\xe2\x86\x91"), iconR.toNearestInt(), Justification::centred, false);
+            }
+            else if (const auto si = shellicons::enabled && ! net ? shellicons::get (e.file, e.name, e.dir) : Image(); si.isValid())
+            {
+                // ikona z Windows (ako v TC)
+                const float sz = jmin (iconR.getHeight() - 2.0f, 16.0f * owner.fontSize / 13.5f);
+                g.setOpacity (e.hidden && ! mk ? 0.55f : 1.0f);
+                g.drawImage (si, iconR.withSizeKeepingCentre (sz, sz).withX (iconR.getX()), RectanglePlacement::centred);
+                g.setOpacity (1.0f);
             }
             else if (e.dir) drawFolderIcon (g, iconR, e.colour);
             else
@@ -1965,6 +1974,7 @@ void Commander::showViewMenu (Component* target)
     look.addSubMenu (tr ("Stĺpce"), cols);
     look.addItem (53, tr ("Rýchle hľadanie písaním (bez Ctrl+Alt)"), true, quickLetters);
     look.addItem (54, tr ("Príkazový riadok dole"), true, showCmdLine);
+    look.addItem (64, tr ("Ikony súborov z Windows"), true, shellicons::enabled);
     // farba a jazyk – spolocne s Playerom
     look.addSectionHeader (tr ("Vzhľad"));
     look.addItem (60, tr ("Tmavá téma"), true, ! col::light);
@@ -2032,6 +2042,7 @@ void Commander::showViewMenu (Component* target)
             if (r == 53) sp->quickLetters = ! sp->quickLetters;
             if (r == 54) { sp->showCmdLine = ! sp->showCmdLine; sp->settings.setValue ("kcCmdLine", sp->showCmdLine); sp->cmdLine.setVisible (sp->showCmdLine); sp->resized(); sp->repaint(); }
             if (r >= 60 && r <= 63 && sp->onAppearance) { sp->onAppearance (r - 59); return; }
+            if (r == 64) { shellicons::enabled = ! shellicons::enabled; sp->settings.setValue ("winIcons", shellicons::enabled); sp->repaint(); sp->left.repaint(); sp->right.repaint(); return; }
             sp->settings.setValue ("kcFont", (double) sp->fontSize);
             sp->settings.setValue ("kcMarkCol", sp->markColour.toString());
             sp->settings.setValue ("kcColExt", sp->showExtCol);

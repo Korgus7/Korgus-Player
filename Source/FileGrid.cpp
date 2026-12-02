@@ -1,5 +1,6 @@
 #include "FileGrid.h"
 #include "PhotoInfo.h"
+#include "ShellIcons.h"
 
 namespace kp
 {
@@ -852,7 +853,12 @@ void FileGrid::paintRow (Graphics& g, int index, Rectangle<int> r)
 
     auto nameArea = c.name;
     const float rs = (float) rowH / 26.0f;   // mierka podľa veľkosti riadka
-    paintIcon (g, e, nameArea.removeFromLeft (roundToInt (20 * rs)).toFloat(), true);
+    {
+        const auto ia = nameArea.removeFromLeft (roundToInt (20 * rs)).toFloat();
+        const auto si = shellicons::enabled ? shellicons::get (e.file, e.name, e.kind == Kind::Folder) : Image();
+        if (si.isValid()) g.drawImage (si, ia.withSizeKeepingCentre (16 * rs, 16 * rs), RectanglePlacement::centred);   // ikona z Windows
+        else paintIcon (g, e, ia, true);
+    }
     nameArea.removeFromLeft (6);
     if (meta != nullptr && (meta->get (e.file).rating > 0 || meta->get (e.file).label > 0))
         paintMeta (g, e.file, nameArea.removeFromRight (90), true);

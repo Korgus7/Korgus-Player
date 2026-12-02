@@ -70,7 +70,8 @@ class MainComponent : public Component, public FileDragAndDropTarget, private Fo
 {
 public:
     explicit MainComponent (const String& commandLine);
-    void openPath (const File& f) { if (f.existsAsFile()) openFolder (f.getParentDirectory(), f); else if (f.isDirectory()) openFolder (f); }   // z druheho spustenia
+    void openPath (const File& f);   // z druheho spustenia (dvojklik v Prieskumniku)
+    bool startedWithFile = false;
     ~MainComponent() override;
 
     PropertiesFile& settings() { return *props.getUserSettings(); }
