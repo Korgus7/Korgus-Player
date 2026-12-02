@@ -1,6 +1,7 @@
 #include "Commander.h"
 #include "NetWin.h"
 #include "ShellIcons.h"
+#include "Mtp.h"
 
 #if JUCE_WINDOWS
 extern "C" __declspec(dllimport) unsigned long __stdcall GetFileAttributesW (const wchar_t*);
@@ -252,6 +253,13 @@ std::vector<CmdPanel::DriveBtn> CmdPanel::driveButtons() const
     auto r = driveArea().reduced (4, 3);
     for (auto& d : drives)
         v.push_back ({ r.removeFromLeft (38), d, 0 });
+    // mobily cez USB (MTP) hned za diskami
+    const auto& ph = mtp::devices();
+    for (int i = 0; i < (int) ph.size(); ++i)
+    {
+        const int w = 30 + jmin (120, GlyphArrangement::getStringWidthInt (FontOptions (13.0f), ph[(size_t) i].name));
+        v.push_back ({ r.removeFromLeft (w), File(), 5, i });
+    }
     if (keep != nullptr)
     {
         const int w = 30 + jmin (120, GlyphArrangement::getStringWidthInt (FontOptions (13.0f), keep->info().name));
@@ -274,8 +282,30 @@ void CmdPanel::disconnectFtp()
     owner.message (tr ("FTP odpojené: ") + host);
 }
 
+void CmdPanel::openPhone (int i)
+{
+    const auto& ph = mtp::devices();
+    if (i < 0 || i >= (int) ph.size()) return;
+    setRemote (std::make_shared<MtpSession> (ph[(size_t) i]), "/");
+}
+
 void CmdPanel::refreshDrives()
 {
+    // mobil cez USB pripojeny / odpojeny (zistuje sa najviac raz za 3 s pre oba panely)
+    static uint32 lastPhoneCheck = 0;
+    const uint32 nowMs = Time::getMillisecondCounter();
+    if (lastPhoneCheck == 0 || nowMs - lastPhoneCheck > 3000) { lastPhoneCheck = nowMs; mtp::refresh(); }
+    {
+        String sig;
+        for (auto& d : mtp::devices()) sig << d.parsing << "|";
+        if (sig != phoneSig)
+        {
+            phoneSig = sig;
+            // odpojeny mobil v paneli -> spat na disk
+            if (ftp != nullptr && ftp->isMtp() && ! sig.contains (static_cast<MtpSession*> (ftp.get())->device().parsing + "|")) setFolder (folder);
+            repaint();
+        }
+    }
     Array<File> roots, now;
     File::findFileSystemRoots (roots);
     for (auto& r : roots)
@@ -312,7 +342,7 @@ void CmdPanel::setFolder (const File& f, const File& select)
     const bool wasRemote = ftp != nullptr || arc != File() || net;
     net = false;
     netIp = {};
-    if (ftp != nullptr) { keep = ftp; keepDir = rdir; }
+    if (ftp != nullptr && ! ftp->isMtp()) { keep = ftp; keepDir = rdir; }
     ftp.reset();
     rdir = {};
     arc = File();
@@ -404,7 +434,7 @@ void CmdPanel::setRemote (std::shared_ptr<FtpSession> s, const String& dir, cons
     const String d = dir.isEmpty() ? String ("/") : dir;
     if (s != ftp || d != rdir) { marked.clear(); cursor = 0; top = 0; }
     ftp = std::move (s);
-    keep = ftp;
+    if (! ftp->isMtp()) keep = ftp;   // mobil sa nedrzi ako FTP spojenie
     rdir = d;
     pendingSelect = selectName;
     reload();
@@ -429,7 +459,7 @@ String CmdPanel::displayPathRaw() const
     }
     if (arc != File()) return arc.getFullPathName() + (adir.isEmpty() ? String() : "\\" + adir.replaceCharacter ('/', '\\'));
     if (flat && ftp == nullptr) return folder.getFullPathName() + tr ("   (všetky súbory z podpriečinkov – Ctrl+B)");
-    return ftp != nullptr ? "ftp://" + ftp->info().host + rdir : folder.getFullPathName();
+    return ftp != nullptr ? ftp->displayPrefix() + rdir : folder.getFullPathName();
 }
 
 void CmdPanel::setArchive (const File& a, const String& dir, const String& selectName)
@@ -1144,7 +1174,7 @@ void CmdPanel::contextMenu()
             {
                 StringArray paths;
                 for (auto& e : sp->selectedEntries())
-                    paths.add (sp->ftp != nullptr ? "ftp://" + sp->ftp->info().host + e.rpath
+                    paths.add (sp->ftp != nullptr ? sp->ftp->displayPrefix() + e.rpath
                                : sp->arc != File() ? sp->arc.getFullPathName() + "\\" + e.rpath.replaceCharacter ('/', '\\')
                                : e.file.getFullPathName());
                 SystemClipboard::copyTextToClipboard (paths.joinIntoString ("\r\n"));
@@ -1203,9 +1233,12 @@ void CmdPanel::paint (Graphics& g)
     g.fillRect (da);
     const auto root = Transfer::rootOf (folder);
     g.setFont (FontOptions (13.0f));
-    for (auto& [r, d, kind] : driveButtons())
+    for (auto& [r, d, kind, phone] : driveButtons())
     {
-        const bool cur = (kind == 0 && ! isVirtual() && sameFile (d, root)) || (kind == 2 && ftp != nullptr) || (kind == 4 && net);
+        const auto& ph = mtp::devices();
+        const bool cur = (kind == 0 && ! isVirtual() && sameFile (d, root)) || (kind == 2 && ftp != nullptr && ! ftp->isMtp()) || (kind == 4 && net)
+                         || (kind == 5 && ftp != nullptr && ftp->isMtp() && phone < (int) ph.size()
+                             && static_cast<MtpSession*> (ftp.get())->device().parsing == ph[(size_t) phone].parsing);
         if (cur)
         {
             g.setColour (col::accent);
@@ -1224,6 +1257,15 @@ void CmdPanel::paint (Graphics& g)
             g.drawLine (ic.getX() + w * 0.5f, ic.getY() + h, ic.getX() + w * 0.5f, ic.getBottom() - h * 0.5f, 1.0f);
             g.drawLine (ic.getX() + w * 0.5f, ic.getBottom() - h * 0.5f, ic.getRight() - w, ic.getBottom() - h * 0.5f, 1.0f);
             g.drawText (tr ("Sieť"), r.withTrimmedLeft (22), Justification::centredLeft, true);
+        }
+        else if (kind == 5)
+        {
+            // mobil (obdlznik s tlacidlom)
+            auto ic = r.toFloat().removeFromLeft (22).withSizeKeepingCentre (9.0f, 15.0f);
+            g.drawRoundedRectangle (ic, 2.0f, 1.2f);
+            g.fillRect (ic.getCentreX() - 1.5f, ic.getBottom() - 3.0f, 3.0f, 1.0f);
+            if (phone < (int) mtp::devices().size())
+                g.drawText (mtp::devices()[(size_t) phone].name, r.withTrimmedLeft (22), Justification::centredLeft, true);
         }
         else if (kind == 2)
         {
@@ -1605,9 +1647,10 @@ void CmdPanel::mouseDown (const MouseEvent& e)
     }
     if (driveArea().contains (p))
     {
-        for (auto& [r, d, kind] : driveButtons())
+        for (auto& [r, d, kind, phone] : driveButtons())
             if (r.contains (p))
             {
+                if (kind == 5) { owner.setActive (*this); openPhone (phone); return; }
                 if (kind == 3) { disconnectFtp(); return; }
                 if (kind == 4) { owner.setActive (*this); setNet(); return; }
                 if (kind == 2) { if (ftp == nullptr && keep != nullptr) setRemote (keep, keepDir); return; }

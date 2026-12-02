@@ -273,7 +273,9 @@ private:
     Rectangle<int> listArea() const;
     Rectangle<int> footArea() const { return getLocalBounds().removeFromBottom (footH); }
     void columns (Rectangle<int> row, Rectangle<int>& name, Rectangle<int>& ext, Rectangle<int>& size, Rectangle<int>& date) const;
-    struct DriveBtn { Rectangle<int> r; File d; int kind; };   // 0 disk, 1 „\“, 2 FTP, 3 odpojiť, 4 sieť
+    struct DriveBtn { Rectangle<int> r; File d; int kind; int phone = -1; };   // 0 disk, 1 „\“, 2 FTP, 3 odpojiť, 4 sieť, 5 mobil (USB)
+    void openPhone (int i);
+    String phoneSig;
     std::vector<DriveBtn> driveButtons() const;
     int visibleRows() const;               // počet viditeľných položiek (aj v náhľadoch)
     int gridCols() const;

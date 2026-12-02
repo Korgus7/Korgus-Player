@@ -18,30 +18,34 @@ struct FtpEntry { String name; bool dir = false; int64 size = 0; Time mod; };
 class FtpSession
 {
 public:
-    ~FtpSession();
+    virtual ~FtpSession();
     bool connect (const FtpConn& c, String& error);
     void disconnect();
-    bool isConnected() const { return conn != nullptr; }
+    virtual bool isConnected() const { return conn != nullptr; }
     const FtpConn& info() const { return cfg; }
     String startDir() const { return home; }
+    // mobil cez USB (MTP) pouziva to iste rozhranie – MtpSession v Mtp.h
+    virtual bool isMtp() const { return false; }
+    virtual String displayPrefix() const { return "ftp://" + cfg.host; }
 
-    bool list (const String& dir, std::vector<FtpEntry>& out, String& error);
-    bool download (const String& remote, const File& local, std::atomic<bool>& cancel, std::atomic<int64>& done, String& error);
-    bool upload (const File& local, const String& remote, std::atomic<bool>& cancel, std::atomic<int64>& done, String& error);
-    bool removeFile (const String& remote);
-    bool removeDir (const String& remote);
-    bool makeDir (const String& remote);
-    bool rename (const String& from, const String& to);
+    virtual bool list (const String& dir, std::vector<FtpEntry>& out, String& error);
+    virtual bool download (const String& remote, const File& local, std::atomic<bool>& cancel, std::atomic<int64>& done, String& error);
+    virtual bool upload (const File& local, const String& remote, std::atomic<bool>& cancel, std::atomic<int64>& done, String& error);
+    virtual bool removeFile (const String& remote);
+    virtual bool removeDir (const String& remote);
+    virtual bool makeDir (const String& remote);
+    virtual bool rename (const String& from, const String& to);
 
     static String join (const String& dir, const String& name) { return (dir.endsWithChar ('/') ? dir : dir + "/") + name; }
     static String parent (const String& dir);
 
+protected:
+    FtpConn cfg;
+    String home = "/";
 private:
     CriticalSection lock;
     void* inet = nullptr;
     void* conn = nullptr;
-    FtpConn cfg;
-    String home = "/";
     String lastError() const;
     // FTPS cez curl.exe
     bool curlRun (const StringArray& extra, const String& url, String& out, String& error, std::atomic<bool>* cancel = nullptr,

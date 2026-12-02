@@ -68,6 +68,7 @@ target_sources(KorgusPlayer PRIVATE
     Source/AppView.cpp
     Source/FlashView.cpp
     Source/ShellIcons.cpp
+    Source/Mtp.cpp
     Source/EmbeddedPreview.cpp
     Source/MfAudio.cpp
     Source/FormatInfo.cpp
