@@ -7,7 +7,7 @@ namespace kp
 // Spravanie ako FTP spojenie: Commander ho prehliada, F5 kopiruje oboma smermi, F8 maze.
 namespace mtp
 {
-    struct Device { String name, parsing; };
+    struct Device { String name, parsing; MemoryBlock pidl; };   // pidl: spolahlive pre WPD (parsing nazov z mobilu casto nejde otvorit)
     const std::vector<Device>& devices();   // posledny zoznam (bez cakania)
     bool refresh();                         // znova zisti pripojene zariadenia, true = zmena
 }
@@ -32,8 +32,8 @@ public:
 private:
     mtp::Device dev;
     CriticalSection lock;
-    std::map<String, String> paths;   // "/Interné úložisko/DCIM" -> parsing name
-    String resolve (const String& path);   // prazdne = nenajdene
+    std::map<String, MemoryBlock> paths;   // "/Interné úložisko/DCIM" -> PIDL
+    MemoryBlock resolve (const String& path);   // prazdne = nenajdene
     void forget (const String& dir);
 };
 }

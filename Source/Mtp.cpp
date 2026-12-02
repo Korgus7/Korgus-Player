@@ -44,6 +44,24 @@ namespace
         return SUCCEEDED (SHCreateItemFromParsingName (parsing.toWideCharPointer(), nullptr, IID_PPV_ARGS (out)));
     }
 
+    // PIDL polozky ako MemoryBlock (pre mobil spolahlivejsie ako nazov cesty)
+    MemoryBlock pidlOf (IShellItem* it)
+    {
+        MemoryBlock mb;
+        PIDLIST_ABSOLUTE pidl = nullptr;
+        if (SUCCEEDED (SHGetIDListFromObject (it, &pidl)) && pidl != nullptr)
+        {
+            mb.append (pidl, ILGetSize (pidl));
+            CoTaskMemFree (pidl);
+        }
+        return mb;
+    }
+
+    bool itemFrom (const MemoryBlock& pidl, IShellItem** out)
+    {
+        return pidl.getSize() > 0 && SUCCEEDED (SHCreateItemFromIDList ((PCIDLIST_ABSOLUTE) pidl.getData(), IID_PPV_ARGS (out)));
+    }
+
     // deti polozky (priecinka)
     template <typename Fn> void forChildren (IShellItem* parent, Fn&& fn)
     {
@@ -92,7 +110,7 @@ namespace mtp
                 const auto parsing = parsingOf (c);
                 // prenosne zariadenia (WPD): nie su suborovy system a ich cesta obsahuje \\?\usb#…
                 if ((a & SFGAO_FOLDER) != 0 && (a & SFGAO_FILESYSTEM) == 0 && parsing.containsIgnoreCase ("\\\\?\\"))
-                    now.push_back ({ nameOf (c), parsing });
+                    now.push_back ({ nameOf (c), parsing, pidlOf (c) });
                 return true;
             });
         const ScopedLock sl (devLock);
@@ -104,30 +122,30 @@ namespace mtp
     }
 }
 
-String MtpSession::resolve (const String& path)
+MemoryBlock MtpSession::resolve (const String& path)
 {
     comInit();
     String p = path.isEmpty() ? String ("/") : path;
     if (p.length() > 1 && p.endsWithChar ('/')) p = p.dropLastCharacters (1);
     {
         const ScopedLock sl (lock);
-        if (p == "/") return dev.parsing;
+        if (p == "/") return dev.pidl;
         if (auto it = paths.find (p); it != paths.end()) return it->second;
     }
     const String par = FtpSession::parent (p);
-    const String parentParsing = resolve (par);
-    if (parentParsing.isEmpty()) return {};
+    const auto parentPidl = resolve (par);
+    if (parentPidl.isEmpty()) return {};
     const String want = p.fromLastOccurrenceOf ("/", false, false);
     Com<IShellItem> pi;
-    if (! itemFrom (parentParsing, &pi)) return {};
-    String found;
+    if (! itemFrom (parentPidl, &pi)) return {};
+    MemoryBlock found;
     forChildren (pi.p, [&] (IShellItem* c)
     {
         const auto n = nameOf (c);
-        const auto ps = parsingOf (c);
+        const auto pd = pidlOf (c);
         const ScopedLock sl (lock);
-        paths[FtpSession::join (par, n)] = ps;
-        if (n == want) found = ps;
+        paths[FtpSession::join (par, n)] = pd;
+        if (n == want) found = pd;
         return true;
     });
     return found;
@@ -170,7 +188,7 @@ bool MtpSession::list (const String& dir, std::vector<FtpEntry>& out, String& er
             }
         }
         const ScopedLock sl (lock);
-        paths[FtpSession::join (d, e.name)] = parsingOf (c);
+        paths[FtpSession::join (d, e.name)] = pidlOf (c);
         out.push_back (e);
         return true;
     });
