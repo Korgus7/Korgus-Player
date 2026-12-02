@@ -9,6 +9,11 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Vzhľad a jazyk", "Appearance and language" },
+        { "Zvukový výstup…", "Audio output…" },
+        { "Otvoriť v Korgus Player z Prieskumníka", "Open in Korgus Player from Explorer" },
+        { "Stiahnuť prehrávač videa (50 MB)", "Download video player (50 MB)" },
+        { "Návod na použitie", "User guide" },
         { "Atr.", "Attr." },
         { "Atribúty (Atr.)", "Attributes (Attr.)" },
         { "Autoplay: skladba alebo MIDI začne hrať hneď po kliknutí", "Autoplay: a track or MIDI starts playing right after clicking" },

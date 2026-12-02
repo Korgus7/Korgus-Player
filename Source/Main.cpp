@@ -70,12 +70,82 @@ public:
         tipLayout (tidyTip (text), tipText()).draw (g, Rectangle<float> (9.0f, 5.0f, (float) w - 18.0f, (float) h - 10.0f));
     }
 
+    // ---- menu: jemne, ale citatelne – rovnake v Playeri aj v Commanderi
+    Font getPopupMenuFont() override { return FontOptions (13.5f); }
+
+    void drawPopupMenuBackground (Graphics& g, int w, int h) override
+    {
+        g.fillAll (col::panel);
+        g.setColour (col::text.withAlpha (0.18f));
+        g.drawRect (0, 0, w, h, 1);
+    }
+
+    void getIdealPopupMenuItemSize (const String& text, bool isSeparator, int, int& w, int& h) override
+    {
+        if (isSeparator) { w = 50; h = 11; return; }
+        const auto f = getPopupMenuFont();
+        const auto name = text.upToFirstOccurrenceOf ("\t", false, false), key = text.fromFirstOccurrenceOf ("\t", false, false);
+        w = GlyphArrangement::getStringWidthInt (f, name) + 30 + 30 + (key.isNotEmpty() ? GlyphArrangement::getStringWidthInt (f, key) + 28 : 0);
+        h = 28;
+    }
+
+    void drawPopupMenuItem (Graphics& g, const Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted, bool isTicked,
+                            bool hasSubMenu, const String& text, const String& shortcutKeyText, const Drawable* icon, const Colour* textColour) override
+    {
+        if (isSeparator)
+        {
+            g.setColour (col::text.withAlpha (0.15f));
+            g.fillRect (area.getX() + 12, area.getCentreY(), area.getWidth() - 24, 1);
+            return;
+        }
+        auto r = area.reduced (4, 1);
+        if (isHighlighted && isActive)
+        {
+            g.setColour (col::accentHi.withAlpha (col::light ? 0.22f : 0.38f));
+            g.fillRoundedRectangle (r.toFloat(), 3.0f);
+        }
+        auto c = textColour != nullptr ? *textColour : col::text;
+        if (! isActive) c = col::textDim.withAlpha (0.55f);
+        g.setColour (c);
+        auto tick = r.removeFromLeft (28).toFloat();
+        if (icon != nullptr) icon->drawWithin (g, tick.reduced (7.0f), RectanglePlacement::centred, 1.0f);
+        else if (isTicked)
+        {
+            // tenka fajka
+            Path p;
+            const auto t = tick.withSizeKeepingCentre (11.0f, 9.0f);
+            p.startNewSubPath (t.getX(), t.getCentreY());
+            p.lineTo (t.getX() + t.getWidth() * 0.38f, t.getBottom());
+            p.lineTo (t.getRight(), t.getY());
+            g.strokePath (p, PathStrokeType (1.6f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        if (hasSubMenu)
+        {
+            const auto a = r.removeFromRight (20).toFloat().withSizeKeepingCentre (5.0f, 9.0f);
+            Path p;
+            p.startNewSubPath (a.getX(), a.getY());
+            p.lineTo (a.getRight(), a.getCentreY());
+            p.lineTo (a.getX(), a.getBottom());
+            g.strokePath (p, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+        }
+        g.setFont (getPopupMenuFont());
+        auto name = text, key = shortcutKeyText;
+        if (name.containsChar ('\t')) { key = name.fromFirstOccurrenceOf ("\t", false, false); name = name.upToFirstOccurrenceOf ("\t", false, false); }
+        if (key.isNotEmpty())
+        {
+            g.setColour (c.withMultipliedAlpha (0.6f));
+            g.drawText (key, r.withTrimmedRight (10), Justification::centredRight, true);
+            g.setColour (c);
+        }
+        g.drawFittedText (name, r.withTrimmedRight (10), Justification::centredLeft, 1);
+    }
+
     // nadpisy v menu (Vzhľad, Jazyk, Zvuk…) obyčajným písmom, nie tučným
     void drawPopupMenuSectionHeader (Graphics& g, const Rectangle<int>& area, const String& name) override
     {
-        g.setFont (getPopupMenuFont());
+        g.setFont (FontOptions (12.0f));
         g.setColour (col::textDim);
-        g.drawFittedText (name, area.getX() + 12, area.getY() + 2, area.getWidth() - 16, area.getHeight() - 4, Justification::bottomLeft, 1);
+        g.drawFittedText (name, area.getX() + 14, area.getY() + 2, area.getWidth() - 18, area.getHeight() - 4, Justification::bottomLeft, 1);
     }
 
     void drawStretchableLayoutResizerBar (Graphics& g, int w, int h, bool, bool isMouseOver, bool isMouseDragging) override

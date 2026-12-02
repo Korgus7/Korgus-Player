@@ -1286,17 +1286,17 @@ void CmdPanel::paint (Graphics& g)
         for (int i = 1; i < 4; ++i)
             if (rs[i].getWidth() > 0)
             {
-                const bool hot = hoverSep == i - 1 || colDrag == i - 1;
-                g.setColour (hot ? col::gold : col::text.withAlpha (0.45f));
-                g.fillRect (rs[i].getX() - (hot ? 3 : 2), headArea().getY() + 2, hot ? 3 : 2, headArea().getHeight() - 4);
+                const bool hot = hoverSep == i - 1 || colDrag == i - 1;   // jemne ako v Playeri, pod mysou zlate
+                g.setColour (hot ? col::gold : col::text.withAlpha (0.28f));
+                g.fillRect (rs[i].getX() - (hot ? 2 : 1), headArea().getY() + 5, hot ? 2 : 1, headArea().getHeight() - 10);
             }
         if (const auto ac = attrColumn (headArea().withTrimmedRight (12)); ac.getWidth() > 0 && ! isNetHostList())
         {
-            g.setColour (col::text.withAlpha (0.45f));
-            g.fillRect (ac.getX() - 2, headArea().getY() + 2, 2, headArea().getHeight() - 4);
-            g.setColour (col::text);
+            g.setColour (col::text.withAlpha (0.28f));
+            g.fillRect (ac.getX() - 1, headArea().getY() + 5, 1, headArea().getHeight() - 10);
+            g.setColour (col::textDim);
             g.setFont (FontOptions (12.5f));
-            g.drawText (tr ("Atr."), ac.withTrimmedLeft (4), Justification::centredLeft, true);
+            g.drawText (tr ("Atr."), ac.withTrimmedLeft (8), Justification::centredLeft, true);
         }
         g.setFont (FontOptions (12.5f));
         for (int i = 0; i < 4; ++i)
@@ -1304,9 +1304,8 @@ void CmdPanel::paint (Graphics& g)
             if (rs[i].getWidth() <= 0) continue;
             String t = tr (isNetHostList() ? netTitles[i] : titles[i]);
             if (i == sortCol && ! net) t << String::fromUTF8 (sortDesc ? " \xe2\x96\xbc" : " \xe2\x96\xb2");
-            g.setColour (i == sortCol ? col::text.brighter (0.2f) : col::text);
-            g.drawText (t, rs[i].withTrimmedLeft (i == 0 ? 18 : 4).withTrimmedRight (i >= 2 ? 2 : 0),
-                        i >= 2 && ! isNetHostList() ? Justification::centredRight : Justification::centredLeft, true);
+            g.setColour (i == sortCol ? col::text : col::textDim);   // ako v Playeri: vsetky nadpisy vlavo
+            g.drawText (t, rs[i].withTrimmedLeft (i == 0 ? 18 : 8), Justification::centredLeft, true);
         }
     }
 
@@ -1416,9 +1415,9 @@ void CmdPanel::paint (Graphics& g)
             g.drawText (e.ext, x.withTrimmedLeft (4), Justification::centredLeft, true);
             if (net) continue;   // sieť: len názvy
             const auto ds = dirSizes.find (e.name);
-            g.drawText (e.dir ? (ds != dirSizes.end() && ! e.up ? groupDigits (ds->second) : String ("<DIR>")) : groupDigits (e.size), s, Justification::centredRight, true);
-            if (d.getWidth() > 0 && ! e.up)
-                g.drawText (e.mod.formatted ("%d.%m.%Y %H:%M"), d, Justification::centredRight, true);
+            g.drawText (e.dir ? (ds != dirSizes.end() && ! e.up ? groupDigits (ds->second) : String ("<DIR>")) : groupDigits (e.size), s.withTrimmedRight (10), Justification::centredRight, true);
+            if (d.getWidth() > 0 && ! e.up)   // datum vlavo s odstupom od velkosti (ako v TC)
+                g.drawText (e.mod.formatted ("%d.%m.%Y %H:%M"), d.withTrimmedLeft (10), Justification::centredLeft, true);
             if (const auto ac = attrColumn (row); ac.getWidth() > 0 && ! e.up && e.attrs >= 0)
             {
                 // ako v TC: r = len na čítanie, a = archív, h = skrytý, s = systémový

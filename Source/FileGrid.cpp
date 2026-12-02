@@ -863,9 +863,9 @@ void FileGrid::paintRow (Graphics& g, int index, Rectangle<int> r)
     g.setFont (FontOptions (12.0f * jmin (rs, 1.15f)));
     g.setColour (dimCol);
     if (e.kind != Kind::Folder && ! c.size.isEmpty())
-        g.drawText (sizeText (e.size), c.size, Justification::centredRight, false);
+        g.drawText (sizeText (e.size), c.size.withTrimmedRight (10), Justification::centredRight, false);
     if (! c.date.isEmpty())
-        g.drawText (e.modified.formatted ("%d.%m.%Y %H:%M"), c.date, Justification::centredRight, false);
+        g.drawText (e.modified.formatted ("%d.%m.%Y %H:%M"), c.date.withTrimmedLeft (10), Justification::centredLeft, false);
 
     if (e.kind == Kind::Audio || e.kind == Kind::Midi)
     {
@@ -909,34 +909,31 @@ void FileGrid::Header::paint (Graphics& g)
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
     const auto c = owner.listColumns (getLocalBounds().withWidth (owner.viewport.getMaximumVisibleWidth()));
 
-    auto title = [&] (Rectangle<int> r, const char* text, SortBy s, Justification j)
+    // nadpisy vsetky zarovnane vlavo za deliacou ciarkou (ako v Commanderi a TC), sipka triedenia za textom
+    auto title = [&] (Rectangle<int> r, const char* text, SortBy s)
     {
         if (r.isEmpty()) return;
         String t = tr (text);
-        if (owner.sortBy == s) t = j == Justification::centredRight ? tr (owner.ascending ? "▲ " : "▼ ") + t
-                                                                        : t + tr (owner.ascending ? " ▲" : " ▼");
+        if (owner.sortBy == s) t << (owner.ascending ? String::fromUTF8 (" \xe2\x96\xb2") : String::fromUTF8 (" \xe2\x96\xbc"));
         g.setColour (owner.sortBy == s ? col::text : col::textDim);
-        g.drawText (t, r, j, false);
+        g.drawText (t, r.withTrimmedLeft (8), Justification::centredLeft, true);
     };
-    g.setFont (FontOptions (12.0f));
-    title (c.name.withTrimmedLeft (26), "Názov", SortBy::Name, Justification::centredLeft);
+    g.setFont (FontOptions (12.5f));
+    title (c.name.withTrimmedLeft (18), "Názov", SortBy::Name);
     g.setColour (col::textDim);
-    if (! c.wave.isEmpty()) g.drawText (tr ("Vlna"), c.wave, Justification::centredLeft, false);
-    title (c.length, "Dĺžka", SortBy::Length, Justification::centredRight);
-    if (! c.format.isEmpty())
-    {
-        g.setColour (col::textDim);
-        g.drawText (tr ("Formát"), c.format.withTrimmedLeft (10), Justification::centredLeft, false);
-    }
-    title (c.size, "Veľkosť", SortBy::Size, Justification::centredRight);
-    title (c.date, "Zmenené", SortBy::Date, Justification::centredRight);
-    // deliace čiarky medzi stĺpcami – za ne sa dá chytiť a meniť šírku
+    if (! c.wave.isEmpty()) g.drawText (tr ("Vlna"), c.wave.withTrimmedLeft (8), Justification::centredLeft, true);
+    title (c.length, "Dĺžka", SortBy::Length);
+    title (c.format, "Formát", SortBy::Type);
+    title (c.size, "Veľkosť", SortBy::Size);
+    title (c.date, "Zmenené", SortBy::Date);
+    // deliace čiarky medzi stĺpcami – jemné, ale viditeľné; za ne sa dá chytiť a meniť šírku
     const Rectangle<int> cols[] = { c.wave, c.length, c.format, c.size, c.date };
     for (int i = 0; i < 5; ++i)
     {
         if (cols[i].isEmpty()) continue;
-        g.setColour (i == hoverEdge || i == dragCol ? col::accentHi : col::line.brighter (0.35f));
-        g.fillRect (cols[i].getX() - (i == hoverEdge || i == dragCol ? 1 : 0), 5, i == hoverEdge || i == dragCol ? 3 : 1, getHeight() - 10);
+        const bool hot = i == hoverEdge || i == dragCol;
+        g.setColour (hot ? col::gold : col::text.withAlpha (0.28f));
+        g.fillRect (cols[i].getX() - (hot ? 1 : 0), 5, hot ? 2 : 1, getHeight() - 10);
     }
 }
 
@@ -975,6 +972,7 @@ void FileGrid::Header::mouseDown (const MouseEvent& e)
     }
     if (c.name.contains (p)) owner.setSort (SortBy::Name);
     else if (c.length.contains (p)) owner.setSort (SortBy::Length);
+    else if (c.format.contains (p)) owner.setSort (SortBy::Type);
     else if (c.size.contains (p)) owner.setSort (SortBy::Size);
     else if (c.date.contains (p)) owner.setSort (SortBy::Date);
     owner.grabKeyboardFocus();

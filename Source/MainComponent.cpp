@@ -1151,25 +1151,25 @@ namespace
 
 void MainComponent::showSettingsMenu()
 {
-    PopupMenu m;
-    m.addSectionHeader (tr ("Vzhľad"));
-    m.addItem (1, tr ("Tmavá téma"), true, ! col::light);
-    m.addItem (2, tr ("Svetlá téma"), true, col::light);
-    m.addSectionHeader (tr ("Jazyk / Language"));
-    m.addItem (3, "Slovensky", true, ! english);
-    m.addItem (4, "English", true, english);
-    m.addSectionHeader (tr ("Fotky"));
+    // rovnaka stavba ako v Commanderi: vzhlad v podmenu, potom nastroje, aktualizacie a pomoc
+    PopupMenu m, look;
+    look.addSectionHeader (tr ("Vzhľad"));
+    look.addItem (1, tr ("Tmavá téma"), true, ! col::light);
+    look.addItem (2, tr ("Svetlá téma"), true, col::light);
+    look.addSectionHeader (tr ("Jazyk / Language"));
+    look.addItem (3, "Slovensky", true, ! english);
+    look.addItem (4, "English", true, english);
+    m.addSubMenu (tr ("Vzhľad a jazyk"), look);
+    m.addSeparator();
+    m.addItem (11, tr ("Zvukový výstup…"));
     m.addItem (12, tr ("Importovať fotky z karty / fotoaparátu…"));
-    m.addSectionHeader (tr ("Zvuk"));
-    m.addItem (11, tr ("Zvukový výstup (zvuková karta, WASAPI)…"));
-    m.addSectionHeader (tr ("Windows"));
-    m.addItem (5, tr ("„Otvoriť v Korgus Player“ v Prieskumníkovi (pravý klik)"), true, explorerIntegrated());
-    if (! VideoView::isAvailable()) m.addItem (6, tr ("Stiahnuť prehrávač videa (libmpv, 50 MB)"));
-    m.addSectionHeader (tr ("Aktualizácie"));
+    m.addItem (5, tr ("Otvoriť v Korgus Player z Prieskumníka"), true, explorerIntegrated());
+    if (! VideoView::isAvailable()) m.addItem (6, tr ("Stiahnuť prehrávač videa (50 MB)"));
+    m.addSeparator();
     m.addItem (7, tr ("Skontrolovať aktualizácie"), ! updateBusy);
     m.addItem (8, tr ("Kontrolovať pri spustení"), true, settings().getBoolValue ("autoUpdate", true));
     m.addSeparator();
-    m.addItem (10, tr ("Návod na použitie (web)"));
+    m.addItem (10, tr ("Návod na použitie"));
     m.addItem (9, tr ("O programe Korgus Player"));
     Component::SafePointer<MainComponent> sp (this);
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (&settingsButton), [sp] (int r)

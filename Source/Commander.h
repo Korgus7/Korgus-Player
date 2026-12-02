@@ -357,7 +357,7 @@ public:
     float fontSize = 13.5f;
     Colour markColour { 0xffe5605a };
     bool showExtCol = true, showSizeCol = true, showDateCol = true, quickLetters = false, showCmdLine = true, showAttrCol = false;
-    int colW[3] = { 56, 100, 118 };       // šírky stĺpcov Prípona, Veľkosť, Dátum (ťahaním v hlavičke)
+    int colW[3] = { 56, 100, 132 };       // šírky stĺpcov Prípona, Veľkosť, Dátum (ťahaním v hlavičke)
     void applyLook();
     int thumbSide = 110;
     std::function<Image (const File&)> getThumb;   // náhľad obrázka (dodá Player)
