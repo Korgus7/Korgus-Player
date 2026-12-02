@@ -9,6 +9,8 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Aktualizácia", "Update" },
+        { "Program sa nedá nahradiť – pravdepodobne beží ešte iný Korgus Player (aj skrytý). Zatvor ho v Správcovi úloh alebo reštartuj počítač a skús znova.", "The program cannot be replaced – another Korgus Player is probably still running (maybe hidden). Close it in Task Manager or restart the computer and try again." },
         { "Ikony súborov z Windows", "File icons from Windows" },
         { "Vzhľad a jazyk", "Appearance and language" },
         { "Zvukový výstup…", "Audio output…" },

@@ -8,8 +8,8 @@ namespace kp
 namespace mtp
 {
     struct Device { String name, parsing; MemoryBlock pidl; };   // pidl: spolahlive pre WPD (parsing nazov z mobilu casto nejde otvorit)
-    const std::vector<Device>& devices();   // posledny zoznam (bez cakania)
-    bool refresh();                         // znova zisti pripojene zariadenia, true = zmena
+    std::vector<Device> devices();          // posledny zoznam (bez cakania)
+    bool refresh();                         // spusti zistenie na pozadi (nikdy necaka)
 }
 
 class MtpSession : public FtpSession

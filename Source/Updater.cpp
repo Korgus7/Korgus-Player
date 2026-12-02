@@ -70,7 +70,7 @@ void install (const Info& info, std::function<void (String)> done)
         {
             old.deleteFile();
             // bežiace exe sa vo Windows nedá prepísať, ale dá sa premenovať
-            if (! exe.moveFileTo (old)) { fresh.deleteFile(); err = tr ("Program sa nedá nahradiť."); }
+            if (! exe.moveFileTo (old)) { fresh.deleteFile(); err = tr ("Program sa nedá nahradiť – pravdepodobne beží ešte iný Korgus Player (aj skrytý). Zatvor ho v Správcovi úloh alebo reštartuj počítač a skús znova."); }
             else if (! fresh.moveFileTo (exe)) { old.moveFileTo (exe); err = tr ("Program sa nedá nahradiť."); }
         }
         MessageManager::callAsync ([done, err]

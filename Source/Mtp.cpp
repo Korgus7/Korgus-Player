@@ -95,9 +95,23 @@ namespace
 
 namespace mtp
 {
-    const std::vector<Device>& devices() { return devList(); }
+    void scan();
+    std::vector<Device> devices() { const ScopedLock sl (devLock); return devList(); }
 
+    // zisti zariadenia na pozadi – hlavne vlakno nikdy necaka na mobil (zamknuty / zaseknuty ovladac)
     bool refresh()
+    {
+        static std::atomic<bool> busy { false };
+        if (busy.exchange (true)) return false;
+        std::thread ([]
+        {
+            scan();
+            busy = false;
+        }).detach();
+        return false;
+    }
+
+    void scan()
     {
         comInit();
         std::vector<Device> now;
@@ -118,7 +132,6 @@ namespace mtp
         bool changed = now.size() != v.size();
         for (size_t i = 0; ! changed && i < now.size(); ++i) changed = now[i].parsing != v[i].parsing;
         if (changed) v = now;
-        return changed;
     }
 }
 
@@ -262,7 +275,7 @@ bool MtpSession::rename (const String& from, const String& to)
 #else
 namespace mtp
 {
-    const std::vector<Device>& devices() { static std::vector<Device> v; return v; }
+    std::vector<Device> devices() { return {}; }
     bool refresh() { return false; }
 }
 bool MtpSession::list (const String&, std::vector<FtpEntry>&, String& e) { e = "MTP"; return false; }

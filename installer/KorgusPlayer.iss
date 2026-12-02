@@ -45,7 +45,7 @@ Name: "{group}\Korgus Player"; Filename: "{app}\Korgus Player.exe"
 Name: "{userdesktop}\Korgus Player"; Filename: "{app}\Korgus Player.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\Korgus Player.exe"; Description: "{cm:LaunchProgram,Korgus Player}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Korgus Player.exe"; Description: "{cm:LaunchProgram,Korgus Player}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [UninstallDelete]
 Type: files; Name: "{app}\*.old"

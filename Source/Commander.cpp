@@ -1264,8 +1264,8 @@ void CmdPanel::paint (Graphics& g)
             auto ic = r.toFloat().removeFromLeft (22).withSizeKeepingCentre (9.0f, 15.0f);
             g.drawRoundedRectangle (ic, 2.0f, 1.2f);
             g.fillRect (ic.getCentreX() - 1.5f, ic.getBottom() - 3.0f, 3.0f, 1.0f);
-            if (phone < (int) mtp::devices().size())
-                g.drawText (mtp::devices()[(size_t) phone].name, r.withTrimmedLeft (22), Justification::centredLeft, true);
+            if (phone < (int) ph.size())
+                g.drawText (ph[(size_t) phone].name, r.withTrimmedLeft (22), Justification::centredLeft, true);
         }
         else if (kind == 2)
         {

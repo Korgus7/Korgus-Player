@@ -1275,7 +1275,9 @@ void MainComponent::checkForUpdates (bool manual)
             {
                 if (sp == nullptr) return;
                 sp->updateBusy = false;
-                if (err.isNotEmpty()) sp->message (err, true);
+                if (err.isNotEmpty())   // chyba v okne – v Commanderi spodny riadok Playera nie je vidiet
+                    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::WarningIcon).withTitle (tr ("Aktualizácia"))
+                                                .withMessage (err).withButton ("OK"), nullptr);
             });
         });
     });

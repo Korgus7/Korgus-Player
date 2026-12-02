@@ -367,14 +367,24 @@ public:
         };
     }
 
+    // poistka: ak by sa program pri zatvarani zasekol (ovladac, mobil, zvukova karta…), po 5 s sa ukonci natvrdo,
+    // aby neostal bezat skryty a nedrzal subor (aktualizacia, instalator)
+    static void exitWatchdog()
+    {
+        static std::atomic<bool> started { false };
+        if (started.exchange (true)) return;
+        std::thread ([] { std::this_thread::sleep_for (std::chrono::seconds (5)); std::_Exit (0); }).detach();
+    }
+
     void shutdown() override
     {
+        exitWatchdog();
         restartUI = nullptr;
         window = nullptr;
         LookAndFeel::setDefaultLookAndFeel (nullptr);
     }
 
-    void systemRequestedQuit() override { quit(); }
+    void systemRequestedQuit() override { exitWatchdog(); quit(); }
 
 private:
     class Window : public DocumentWindow
