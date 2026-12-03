@@ -3109,40 +3109,48 @@ void Commander::showFtp()
     Component::SafePointer<CmdPanel> target (act);
     ftpMgr->onConnect = [sp, close, target] (const FtpConn& c)
     {
-        if (sp == nullptr) return;
-        sp->message (tr ("Pripájam sa k ") + c.host + String::fromUTF8 ("\xe2\x80\xa6"));
-        close();
+        if (sp == nullptr || sp->ftpMgr == nullptr) return;
+        // panel ostane otvorený, kým sa nepripojí – chyba sa ukáže priamo v ňom
+        sp->ftpMgr->setStatus (tr ("Pripájam sa k ") + c.host + String::fromUTF8 ("\xe2\x80\xa6"), false);
         CmdPanel* p = target != nullptr ? target.getComponent() : sp->act;
-        sp->setActive (*p);
-        sp->connectFtpTo (c, p, c.dir);
+        sp->connectFtpTo (c, p, c.dir, [sp, close] (bool ok, String err)
+        {
+            if (sp == nullptr || sp->ftpMgr == nullptr) return;
+            if (ok) close();
+            else sp->ftpMgr->setStatus (tr ("Pripojenie zlyhalo: ") + err, true);
+        });
     };
     addAndMakeVisible (*ftpMgr);
-    ftpMgr->setBounds (Rectangle<int> (jmin (640, getWidth() - 40), jmin (400, getHeight() - 40)).withCentre (getLocalBounds().getCentre()));
+    ftpMgr->setBounds (Rectangle<int> (jmin (FtpManager::preferredWidth(), getWidth()), jmin (FtpManager::preferredHeight(), getHeight())).withCentre (getLocalBounds().getCentre()));
     ftpMgr->enterModalState (true);
 }
 
 void Commander::connectFtp (const FtpConn& c) { connectFtpTo (c, act, c.dir); }
 
-void Commander::connectFtpTo (const FtpConn& c, CmdPanel* p, String dir)
+void Commander::connectFtpTo (const FtpConn& c, CmdPanel* p, String dir, std::function<void (bool, String)> done)
 {
     Component::SafePointer<Commander> sp (this);
+    Component::SafePointer<CmdPanel> pp (p);
     {
         sp->message (tr ("Pripájam sa k ") + c.host + String::fromUTF8 ("\xe2\x80\xa6"));
         auto s = std::make_shared<FtpSession>();
-        Thread::launch ([s, c, sp, p, dir]
+        Thread::launch ([s, c, sp, pp, dir, done]
         {
             String err;
             const bool ok = s->connect (c, err);
-            MessageManager::callAsync ([s, c, sp, p, ok, err, dir]
+            MessageManager::callAsync ([s, c, sp, pp, ok, err, dir, done]
             {
                 if (sp == nullptr) return;
+                if (done) done (ok, err);
                 if (! ok)
                 {
                     sp->message (tr ("Pripojenie zlyhalo: ") + err, true);
-                    AlertWindow::showMessageBoxAsync (MessageBoxIconType::NoIcon, tr ("FTP – pripojenie zlyhalo"),
-                                                      c.host + "\n\n" + err, {}, sp.getComponent());
+                    if (! done)   // bez FTP panelu – ukázať okno
+                        AlertWindow::showMessageBoxAsync (MessageBoxIconType::NoIcon, tr ("FTP – pripojenie zlyhalo"),
+                                                          c.host + "\n\n" + err, {}, sp.getComponent());
                     return;
                 }
+                CmdPanel* p = pp != nullptr ? pp.getComponent() : sp->act;
                 sp->message (tr ("Pripojené: ") + c.host);
                 sp->setActive (*p);
                 p->setRemote (s, dir.isNotEmpty() ? dir : s->startDir());

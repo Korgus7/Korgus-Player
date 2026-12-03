@@ -468,7 +468,7 @@ private:
     std::unique_ptr<AutoUp> autoUp;
     void autoUploadScan();
     bool pendingSync = false;
-    void connectFtpTo (const FtpConn& c, CmdPanel* target, String dir);
+    void connectFtpTo (const FtpConn& c, CmdPanel* target, String dir, std::function<void (bool, String)> done = {});
     std::unique_ptr<Component> listWin;
     void closeOverlay();
     std::unique_ptr<NetEngine> netEng;

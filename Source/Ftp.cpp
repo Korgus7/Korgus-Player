@@ -670,8 +670,10 @@ namespace
             {
                 auto* l = lbl.add (new Label ({}, tr (labels[i])));
                 l->setColour (Label::textColourId, col::text);
+                l->setFont (FontOptions (12.5f));
                 addAndMakeVisible (l);
                 auto* e = ed.add (new TextEditor());
+                e->setFont (FontOptions (12.5f));
                 e->setText (values[i], false);
                 if (i == 4) e->setPasswordCharacter ((juce_wchar) 0x2022);
                 if (i == 2) e->setInputRestrictions (5, "0123456789");
@@ -708,26 +710,26 @@ namespace
         }
         void paint (Graphics& g) override
         {
-            g.fillAll (col::panel);
+            g.fillAll (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
             g.setColour (col::text);
-            g.setFont (FontOptions (15.0f, Font::bold));
-            g.drawText (tr ("FTP pripojenie"), getLocalBounds().removeFromTop (36).reduced (14, 0), Justification::centredLeft);
+            g.setFont (FontOptions (13.5f));
+            g.drawText (tr ("FTP pripojenie"), getLocalBounds().removeFromTop (34).reduced (13, 0), Justification::centredLeft);
         }
         void resized() override
         {
-            auto r = getLocalBounds().reduced (14, 0).withTrimmedTop (40);
+            auto r = getLocalBounds().reduced (13, 0).withTrimmedTop (34);
             for (int i = 0; i < 6; ++i)
             {
-                auto row = r.removeFromTop (30);
-                lbl[i]->setBounds (row.removeFromLeft (150));
-                ed[i]->setBounds (row.reduced (0, 3));
+                auto row = r.removeFromTop (26);
+                lbl[i]->setBounds (row.removeFromLeft (130));
+                ed[i]->setBounds (row.reduced (0, 2));
             }
-            passive.setBounds (r.removeFromTop (30).withTrimmedLeft (150));
-            tls.setBounds (r.removeFromTop (30).withTrimmedLeft (150));
-            auto b = r.removeFromBottom (44).reduced (0, 7);
-            cancel.setBounds (b.removeFromRight (110));
-            b.removeFromRight (8);
-            save.setBounds (b.removeFromRight (110));
+            passive.setBounds (r.removeFromTop (24).withTrimmedLeft (126));
+            tls.setBounds (r.removeFromTop (24).withTrimmedLeft (126));
+            auto b = r.removeFromBottom (37).withTrimmedBottom (12);
+            cancel.setBounds (b.removeFromRight (100));
+            b.removeFromRight (6);
+            save.setBounds (b.removeFromRight (100));
         }
         void visibilityChanged() override { if (isShowing()) ed[0]->grabKeyboardFocus(); }
 
@@ -735,7 +737,7 @@ namespace
         OwnedArray<Label> lbl;
         OwnedArray<TextEditor> ed;
         ToggleButton passive, tls;
-        TextButton save, cancel;
+        TcButton save { true }, cancel;
         std::function<void (const FtpConn*)> finish;
     };
 }
@@ -743,15 +745,16 @@ namespace
 FtpManager::FtpManager (PropertiesFile& s) : settings (s)
 {
     conns = ftpstore::load (settings);
+    setOpaque (false);
     setWantsKeyboardFocus (true);
-    list.setRowHeight (26);
+    list.setRowHeight (22);
     list.setColour (ListBox::backgroundColourId, col::docBg);
     list.setColour (ListBox::outlineColourId, col::line);
     list.setOutlineThickness (1);
     addAndMakeVisible (list);
-    struct B { TextButton* b; const char* t; };
+    struct B { TcButton* b; const char* t; };
     for (auto x : { B { &connectB, "Pripojiť" }, B { &newB, "Nové…" }, B { &editB, "Upraviť…" }, B { &delB, "Odstrániť" },
-                    B { &exportB, "Export…" }, B { &importB, "Import…" }, B { &closeB, "Zavrieť" } })
+                    B { &exportB, "Export…" }, B { &importB, "Import…" } })
     {
         x.b->setButtonText (tr (x.t));
         addAndMakeVisible (x.b);
@@ -762,38 +765,81 @@ FtpManager::FtpManager (PropertiesFile& s) : settings (s)
     delB.onClick = [this] { remove(); };
     exportB.onClick = [this] { doExport(); };
     importB.onClick = [this] { doImport(); };
-    closeB.onClick = [this] { if (onClose) onClose(); };
     if (! conns.empty()) list.selectRow (0);
 }
 
 void FtpManager::paint (Graphics& g)
 {
-    g.fillAll (col::panel);
+    DropShadow (Colours::black.withAlpha (col::light ? 0.22f : 0.5f), 14, { 0, 4 }).drawForRectangle (g, cardRect());
+    const auto card = cardRect().toFloat();
+    g.setColour (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
+    g.fillRect (card);
     g.setColour (col::line);
-    g.drawRect (getLocalBounds(), 1);
+    g.drawRect (card, 1.0f);
     g.setColour (col::text);
-    g.setFont (FontOptions (15.0f, Font::bold));
-    g.drawText (tr ("FTP pripojenia"), getLocalBounds().removeFromTop (38).reduced (14, 0), Justification::centredLeft);
+    g.setFont (FontOptions (13.5f));
+    g.drawText (tr ("FTP pripojenia"), cardRect().removeFromTop (36).withTrimmedLeft (14), Justification::centredLeft);
+    {
+        auto x = closeRect().toFloat();
+        if (closeHover) { g.setColour (col::panelHi); g.fillRoundedRectangle (x, 3.0f); }
+        g.setColour (col::text.withAlpha (0.8f));
+        auto c = x.withSizeKeepingCentre (10.0f, 10.0f);
+        g.drawLine ({ c.getTopLeft(), c.getBottomRight() }, 1.3f);
+        g.drawLine ({ c.getBottomLeft(), c.getTopRight() }, 1.3f);
+    }
     if (conns.empty())
     {
-        g.setFont (FontOptions (13.5f));
+        g.setColour (col::text);
+        g.setFont (FontOptions (12.5f));
         g.drawText (tr ("Zatiaľ žiadne pripojenie – klikni na Nové…"), list.getBounds().reduced (10), Justification::centredTop, true);
+    }
+    if (status.isNotEmpty())
+    {
+        auto r = juce::Rectangle<int> (list.getX(), list.getBottom() + 6, cardRect().getRight() - 12 - list.getX(), 22).toFloat();
+        if (statusErr) { g.setColour (col::light ? Colour (0xfff6dcd9) : Colour (0xff4a2a2a)); g.fillRoundedRectangle (r, 3.0f); }
+        g.setColour (statusErr ? (col::light ? Colour (0xffa8433c) : Colour (0xffe39a93)) : col::text);
+        g.setFont (FontOptions (12.5f));
+        g.drawText (status, r.withTrimmedLeft (8.0f), Justification::centredLeft, true);
     }
 }
 
 void FtpManager::resized()
 {
-    auto r = getLocalBounds().reduced (14).withTrimmedTop (28);
-    auto side = r.removeFromRight (130);
+    auto r = cardRect().reduced (12).withTrimmedTop (24);
+    if (status.isNotEmpty()) r.removeFromBottom (28);
+    auto side = r.removeFromRight (112);
     r.removeFromRight (10);
     list.setBounds (r);
+    const int gaps[] = { 10, 4, 4, 10, 4, 4 };
+    int i = 0;
     for (auto* b : { &connectB, &newB, &editB, &delB, &exportB, &importB })
     {
-        b->setBounds (side.removeFromTop (30));
-        side.removeFromTop (6);
+        b->setBounds (side.removeFromTop (25));
+        side.removeFromTop (gaps[i++]);
     }
-    closeB.setBounds (side.removeFromBottom (30));
-    if (editor != nullptr) editor->setBounds (getLocalBounds().reduced (1));
+    if (editor != nullptr) editor->setBounds (cardRect().reduced (1));
+}
+
+void FtpManager::setStatus (const String& text, bool isError)
+{
+    status = text;
+    statusErr = isError;
+    connectB.setEnabled (isError || text.isEmpty());   // počas pripájania nie dvakrát
+    resized();
+    repaint();
+}
+
+void FtpManager::mouseMove (const MouseEvent& e)
+{
+    const bool h = closeRect().contains (e.getPosition());
+    if (h != closeHover) { closeHover = h; repaint (closeRect()); }
+}
+
+void FtpManager::mouseExit (const MouseEvent&) { if (closeHover) { closeHover = false; repaint (closeRect()); } }
+
+void FtpManager::mouseUp (const MouseEvent& e)
+{
+    if (closeRect().contains (e.getPosition()) && onClose) onClose();
 }
 
 bool FtpManager::keyPressed (const KeyPress& key)
@@ -808,9 +854,11 @@ void FtpManager::paintListBoxItem (int row, Graphics& g, int w, int h, bool sele
     if (selected) { g.setColour (col::accent); g.fillRect (0, 0, w, h); }
     const auto& c = conns[(size_t) row];
     g.setColour (selected ? col::selText : col::text);
-    g.setFont (FontOptions (13.5f));
+    g.setFont (FontOptions (12.5f));
     g.drawText (c.name, 8, 0, w / 2 - 8, h, Justification::centredLeft, true);
-    g.drawText (c.user.isNotEmpty() ? c.user + "@" + c.host : c.host, w / 2, 0, w / 2 - 8, h, Justification::centredLeft, true);
+    g.setColour (selected ? col::selText : col::text.withAlpha (0.75f));
+    g.setFont (FontOptions (12.0f));
+    g.drawText (c.user.isNotEmpty() ? c.user + "@" + c.host : c.host, w / 2, 0, w / 2 - 8, h, Justification::centredRight, true);
 }
 
 void FtpManager::doConnect()

@@ -109,7 +109,27 @@ namespace ftpstore
     String unprotectText (const String& s);
 }
 
-// Okno so zoznamom pripojení (Ctrl+F)
+// malé tlačidlo ako v TC: biele s tenkým rámikom, hlavné má modrý rámik
+class TcButton : public Button
+{
+public:
+    explicit TcButton (bool isDefault = false) : Button ({}), def (isDefault) {}
+    void paintButton (Graphics& g, bool over, bool down) override
+    {
+        auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (down ? col::accent : (over ? col::accent.withAlpha (0.45f) : (col::light ? Colours::white : col::docBg)));
+        g.fillRoundedRectangle (r, 3.0f);
+        g.setColour (def ? (col::light ? Colour (0xff2f5384) : Colour (0xff6d93c9)) : col::line);
+        g.drawRoundedRectangle (r, 3.0f, def ? 1.4f : 1.0f);
+        g.setColour (isEnabled() ? col::text : col::textDim);
+        g.setFont (FontOptions (12.5f));
+        g.drawText (getButtonText(), getLocalBounds(), Justification::centred, true);
+    }
+private:
+    bool def;
+};
+
+// Okno so zoznamom pripojení (Ctrl+F) – menšie, s tieňom a krížikom
 class FtpManager : public Component, private ListBoxModel
 {
 public:
@@ -119,12 +139,23 @@ public:
     void paint (Graphics& g) override;
     void resized() override;
     bool keyPressed (const KeyPress& key) override;
+    void mouseMove (const MouseEvent& e) override;
+    void mouseExit (const MouseEvent&) override;
+    void mouseUp (const MouseEvent& e) override;
+    void setStatus (const String& text, bool isError);   // pripájanie / chyba priamo v paneli
+    static constexpr int M = 16;                          // okraj na tieň
+    static int preferredWidth()  { return 470 + 2 * M; }
+    static int preferredHeight() { return 300 + 2 * M; }
 
 private:
     PropertiesFile& settings;
     std::vector<FtpConn> conns;
     ListBox list { {}, this };
-    TextButton connectB, newB, editB, delB, exportB, importB, closeB;
+    TcButton connectB { true }, newB, editB, delB, exportB, importB;
+    String status;
+    bool statusErr = false, closeHover = false;
+    juce::Rectangle<int> cardRect() const { return getLocalBounds().reduced (M); }
+    juce::Rectangle<int> closeRect() const { auto c = cardRect(); return { c.getRight() - 32, c.getY() + 4, 28, 28 }; }
     std::unique_ptr<Component> editor;
     std::unique_ptr<AlertWindow> askWin;
     std::unique_ptr<FileChooser> chooser;
