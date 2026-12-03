@@ -232,7 +232,7 @@ public:
         auto r = getLocalBounds().toFloat();
         if (onBar && active)   // zapnuté na modrej lište: bledomodré tlačidlo, biely text
         {
-            g.setColour (Colour (0xff7fa6db).brighter (down ? 0.0f : (over ? 0.12f : 0.0f)));
+            g.setColour (Colour (0xff2f80ff).brighter (down ? 0.0f : (over ? 0.12f : 0.0f)));
             g.fillRoundedRectangle (r, radius);
         }
         else if (over || down || background)
