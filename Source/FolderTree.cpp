@@ -85,7 +85,8 @@ public:
             g.drawText (name, tx, 0, w - tx - 2, h, Justification::centredLeft, true);
             return;
         }
-        g.setColour (isSpecial ? col::gold.withAlpha (0.85f) : kindColour (Kind::Folder));
+        g.setColour (isDrive ? (col::light ? Colour (0xff8a939f) : Colour (0xffa9b2be))   // disk bledosivy
+                             : kindColour (Kind::Folder));                                    // vsetky priecinky jednou farbou
         if (getParentItem() != nullptr && getParentItem()->getParentItem() == nullptr && ! isSpecial)
             g.fillRoundedRectangle (icon.reduced (0, 2), 2.0f);     // disk
         else

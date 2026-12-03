@@ -68,6 +68,7 @@ MainComponent::MainComponent (const String& commandLine)
     commander->quickShow = [this] (const File& f) { preview.show (f); };
     commander->quickDone = [this] (Component*) { preview.show ({}); addChildComponent (preview); preview.setVisible (false); resized(); };
     shellicons::enabled = settings().getBoolValue ("winIcons", true);
+    col::setWindowsIcons (shellicons::enabled);
     // subor otvoreny z Prieskumnika (napr. MP3) sa ukaze v Playeri, aj ked bol naposledy zapnuty Commander
     const File argFile (File::isAbsolutePath (commandLine.unquoted().trim()) ? commandLine.unquoted().trim() : String());
     startedWithFile = argFile.existsAsFile();
@@ -1236,7 +1237,7 @@ void MainComponent::showSettingsMenu()
         else if (r == 7) sp->checkForUpdates (true);
         else if (r == 8) s.setValue ("autoUpdate", ! s.getBoolValue ("autoUpdate", true));
         else if (r == 11) sp->audioSettingsDialog();
-        else if (r == 13) { shellicons::enabled = ! shellicons::enabled; s.setValue ("winIcons", shellicons::enabled); sp->repaint(); sp->grid.repaint(); sp->grid2.repaint(); sp->tree.repaint(); }
+        else if (r == 13) { shellicons::enabled = ! shellicons::enabled; col::setWindowsIcons (shellicons::enabled); s.setValue ("winIcons", shellicons::enabled); sp->repaint(); sp->grid.repaint(); sp->grid2.repaint(); sp->tree.repaint(); }
         else if (r == 12) sp->importDialog();
         else if (r == 10)
         {

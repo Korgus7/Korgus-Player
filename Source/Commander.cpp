@@ -1285,8 +1285,10 @@ void CmdPanel::paint (Graphics& g)
         }
         else
         {
-            if (isUsb (d)) drawUsbIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), col::text);
-            else drawDriveIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), col::text);
+            // disky bledosive (ako vo Windows), pismeno normalne
+            const auto dc = col::light ? Colour (0xff8a939f) : Colour (0xffa9b2be);
+            if (isUsb (d)) drawUsbIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), dc);
+            else drawDriveIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), dc);
             g.drawText (d.getFullPathName().upToFirstOccurrenceOf (":", false, false).toLowerCase(),
                         r.withTrimmedLeft (22), Justification::centredLeft, false);
         }
@@ -2085,7 +2087,7 @@ void Commander::showViewMenu (Component* target)
             if (r == 53) sp->quickLetters = ! sp->quickLetters;
             if (r == 54) { sp->showCmdLine = ! sp->showCmdLine; sp->settings.setValue ("kcCmdLine", sp->showCmdLine); sp->cmdLine.setVisible (sp->showCmdLine); sp->resized(); sp->repaint(); }
             if (r >= 60 && r <= 63 && sp->onAppearance) { sp->onAppearance (r - 59); return; }
-            if (r == 64) { shellicons::enabled = ! shellicons::enabled; sp->settings.setValue ("winIcons", shellicons::enabled); sp->repaint(); sp->left.repaint(); sp->right.repaint(); return; }
+            if (r == 64) { shellicons::enabled = ! shellicons::enabled; col::setWindowsIcons (shellicons::enabled); sp->settings.setValue ("winIcons", shellicons::enabled); sp->repaint(); sp->left.repaint(); sp->right.repaint(); return; }
             sp->settings.setValue ("kcFont", (double) sp->fontSize);
             sp->settings.setValue ("kcMarkCol", sp->markColour.toString());
             sp->settings.setValue ("kcColExt", sp->showExtCol);

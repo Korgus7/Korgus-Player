@@ -31,8 +31,10 @@ namespace col
     inline Colour docBg     { 0xff14191f };   // pozadie textu a tabuliek
     inline Colour docAlt    { 0xff181e25 };
     inline bool light = false;
-    inline Colour bar       { 0xff253e63 };
-    inline Colour wave      { 0xff6d93c9 };   // prehrana cast vlny a male vlny v zozname (ocelovomodra)   // horna lista (ako v NC: modra, biele ikony a text)
+    inline Colour bar       { 0xff253e63 };   // horna lista (ako v NC: modra, biele ikony a text)
+    inline Colour wave      { 0xff6d93c9 };   // prehrana cast vlny a male vlny v zozname (ocelovomodra)
+    inline Colour folder    { 0xffe8bf55 };   // priecinky: zlte ako vo Windows (pri jednoduchych ikonach ocelove)
+    inline void setWindowsIcons (bool on) { folder = on ? Colour (0xffe8bf55) : Colour (0xff6f8db5); }
     inline Colour onBar (float a) { return Colours::white.withAlpha (a); }
 
     // svetlá téma – volať pred vytvorením okna
@@ -153,7 +155,7 @@ inline Colour kindColour (Kind k)
 {
     switch (k)
     {
-        case Kind::Folder: return Colour (0xff6f8db5);
+        case Kind::Folder: return col::folder;
         case Kind::Image:  return Colour (0xff5f9e86);
         case Kind::Svg:    return Colour (0xff8a7fb8);
         case Kind::Audio:  return Colour (0xffc9a45c);
