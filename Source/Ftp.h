@@ -129,6 +129,33 @@ private:
     bool def;
 };
 
+// krížik na zatvorenie vyskakovacieho okna (namiesto tlačidla Zavrieť)
+class CloseX : public Button
+{
+public:
+    CloseX() : Button ("close") { setTooltip (tr ("Zavrieť (Esc)")); setWantsKeyboardFocus (false); }
+    void paintButton (Graphics& g, bool over, bool down) override
+    {
+        auto x = getLocalBounds().toFloat();
+        if (over || down) { g.setColour (down ? col::accent : col::panelHi); g.fillRoundedRectangle (x, 3.0f); }
+        g.setColour (col::text.withAlpha (0.8f));
+        auto c = x.withSizeKeepingCentre (10.0f, 10.0f);
+        g.drawLine ({ c.getTopLeft(), c.getBottomRight() }, 1.3f);
+        g.drawLine ({ c.getBottomLeft(), c.getTopRight() }, 1.3f);
+    }
+};
+
+// spoločný podklad vyskakovacieho okna: tieň, bledé pozadie, tenký rámik (komponent má okraj kcPopupM na tieň)
+constexpr int kcPopupM = 16;
+inline void kcPaintPopup (Graphics& g, juce::Rectangle<int> card)
+{
+    DropShadow (Colours::black.withAlpha (col::light ? 0.22f : 0.5f), 14, { 0, 4 }).drawForRectangle (g, card);
+    g.setColour (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
+    g.fillRect (card);
+    g.setColour (col::line);
+    g.drawRect (card, 1);
+}
+
 // Okno so zoznamom pripojení (Ctrl+F) – menšie, s tieňom a krížikom
 class FtpManager : public Component, private ListBoxModel
 {

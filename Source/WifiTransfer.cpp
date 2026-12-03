@@ -221,7 +221,7 @@ void WifiTransfer::paint (Graphics& g)
     g.fillAll (col::bg);
     auto r = getLocalBounds().reduced (18);
     g.setColour (col::text);
-    g.setFont (FontOptions (16.0f, Font::bold));
+    g.setFont (FontOptions (15.0f));
     g.drawText (tr ("Prenos z mobilu cez Wi-Fi"), r.removeFromTop (26), Justification::centredLeft, true);
     g.setFont (FontOptions (13.5f));
     if (error.isNotEmpty())

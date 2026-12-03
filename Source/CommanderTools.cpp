@@ -24,7 +24,7 @@ namespace
             list.setColour (ListBox::outlineColourId, col::line);
             list.setOutlineThickness (1);
             addAndMakeVisible (list);
-            closeB.setButtonText (tr ("Zavrieť"));
+            setOpaque (false);
             closeB.onClick = [this] { if (onClose) onClose(); };
             addAndMakeVisible (closeB);
             if (action.isNotEmpty())
@@ -38,22 +38,23 @@ namespace
         std::function<void (int)> onPick;
         ListBox list;
 
+        juce::Rectangle<int> card() const { return getLocalBounds().reduced (kcPopupM); }
         void paint (Graphics& g) override
         {
-            g.fillAll (col::panel);
-            g.setColour (col::line);
-            g.drawRect (getLocalBounds(), 1);
+            kcPaintPopup (g, card());
             g.setColour (col::text);
-            g.setFont (FontOptions (15.0f, Font::bold));
-            g.drawText (title, getLocalBounds().removeFromTop (38).reduced (14, 0), Justification::centredLeft, true);
+            g.setFont (FontOptions (14.0f));
+            g.drawText (title, card().removeFromTop (36).reduced (14, 0).withTrimmedRight (30), Justification::centredLeft, true);
         }
         void resized() override
         {
-            auto r = getLocalBounds().reduced (14).withTrimmedTop (28);
-            auto b = r.removeFromBottom (36).withTrimmedTop (6);
-            closeB.setBounds (b.removeFromRight (120));
-            b.removeFromRight (8);
-            if (actionB.isVisible()) actionB.setBounds (b.removeFromRight (160));
+            closeB.setBounds (card().getRight() - 32, card().getY() + 4, 28, 28);
+            auto r = card().reduced (12).withTrimmedTop (24);
+            if (actionB.isVisible())
+            {
+                auto b = r.removeFromBottom (31).withTrimmedTop (6);
+                actionB.setBounds (b.removeFromRight (jmax (110, GlyphArrangement::getStringWidthInt (FontOptions (12.5f), actionB.getButtonText()) + 28)));
+            }
             list.setBounds (r);
         }
         bool keyPressed (const KeyPress& k) override
@@ -66,7 +67,8 @@ namespace
         String title;
         StringArray lines;
         bool monospace;
-        TextButton actionB, closeB;
+        TcButton actionB { true };
+        CloseX closeB;
         int getNumRows() override { return lines.size(); }
         void paintListBoxItem (int row, Graphics& g, int w, int h, bool selected) override
         {
@@ -76,7 +78,7 @@ namespace
             if (s.startsWithChar ('+')) c = Colour (0xff7fbf7a);
             else if (s.startsWithChar ('-')) c = Colour (0xffe5605a);
             g.setColour (selected ? col::selText : c);
-            g.setFont (monospace ? FontOptions (Font::getDefaultMonospacedFontName(), 13.0f, Font::plain) : FontOptions (13.5f));
+            g.setFont (monospace ? FontOptions (Font::getDefaultMonospacedFontName(), 12.5f, Font::plain) : FontOptions (12.5f));
             g.drawText (s, 8, 0, w - 12, h, Justification::centredLeft, true);
         }
         void listBoxItemDoubleClicked (int row, const MouseEvent&) override { if (onPick) onPick (row); }
@@ -210,10 +212,10 @@ namespace
         explicit SpaceWindow (const File& start)
         {
             setWantsKeyboardFocus (true);
-            for (auto* b : { &upB, &openB, &closeB }) addAndMakeVisible (b);
+            setOpaque (false);
+            for (Component* b : { (Component*) &upB, (Component*) &openB, (Component*) &closeB }) addAndMakeVisible (b);
             upB.setButtonText (tr ("O úroveň vyššie"));
             openB.setButtonText (tr ("Otvoriť v paneli"));
-            closeB.setButtonText (tr ("Zavrieť"));
             upB.onClick = [this] { if (dir.getParentDirectory() != dir) load (dir.getParentDirectory()); };
             openB.onClick = [this] { if (onOpen) onOpen (dir); };
             closeB.onClick = [this] { if (onClose) onClose(); };
@@ -263,19 +265,17 @@ namespace
 
         void paint (Graphics& g) override
         {
-            g.fillAll (col::panel);
-            g.setColour (col::line);
-            g.drawRect (getLocalBounds(), 1);
+            kcPaintPopup (g, card());
             int64 total = 0;
             for (auto& i : items) total += i.size;
             g.setColour (col::text);
-            g.setFont (FontOptions (15.0f, Font::bold));
+            g.setFont (FontOptions (14.0f));
             g.drawText (tr ("Čo zaberá miesto: ") + dir.getFullPathName() + (loading ? String() : "  (" + sizeText (total) + ")"),
-                        getLocalBounds().removeFromTop (38).reduced (14, 0), Justification::centredLeft, true);
+                        card().removeFromTop (36).reduced (14, 0).withTrimmedRight (30), Justification::centredLeft, true);
             auto area = mapArea();
             if (loading)
             {
-                g.setFont (FontOptions (14.0f));
+                g.setFont (FontOptions (12.5f));
                 g.drawText (tr ("Počítam veľkosti priečinkov…"), area, Justification::centred, true);
                 return;
             }
@@ -289,7 +289,7 @@ namespace
                 if (r.getWidth() > 50 && r.getHeight() > 26)
                 {
                     g.setColour (col::selText);
-                    g.setFont (FontOptions (12.5f, it.dir ? Font::bold : Font::plain));
+                    g.setFont (FontOptions (12.5f));
                     auto t = r.reduced (5.0f, 3.0f);
                     g.drawText (it.file.getFileName(), t.removeFromTop (16.0f).toNearestInt(), Justification::topLeft, true);
                     g.setFont (FontOptions (12.0f));
@@ -299,12 +299,11 @@ namespace
         }
         void resized() override
         {
-            auto b = getLocalBounds().reduced (14).removeFromBottom (30);
-            closeB.setBounds (b.removeFromRight (120));
-            b.removeFromRight (8);
-            openB.setBounds (b.removeFromRight (150));
-            b.removeFromRight (8);
-            upB.setBounds (b.removeFromRight (150));
+            closeB.setBounds (card().getRight() - 32, card().getY() + 4, 28, 28);
+            auto b = card().reduced (12).removeFromBottom (25);
+            openB.setBounds (b.removeFromRight (130));
+            b.removeFromRight (6);
+            upB.setBounds (b.removeFromRight (130));
             layout();
         }
         void mouseMove (const MouseEvent& e) override { const int h = at (e.position); if (h != hover) { hover = h; repaint(); } }
@@ -331,8 +330,10 @@ namespace
         bool loading = false;
         int hover = -1, generation = 0;
         std::shared_ptr<bool> alive = std::make_shared<bool> (true);
-        TextButton upB, openB, closeB;
-        Rectangle<int> mapArea() const { return getLocalBounds().reduced (14).withTrimmedTop (28).withTrimmedBottom (40); }
+        TcButton upB, openB { true };
+        CloseX closeB;
+        juce::Rectangle<int> card() const { return getLocalBounds().reduced (kcPopupM); }
+        juce::Rectangle<int> mapArea() const { return card().reduced (12).withTrimmedTop (24).withTrimmedBottom (35); }
         int at (Point<float> p) const { for (size_t i = 0; i < rects.size(); ++i) if (rects[i].contains (p)) return (int) i; return -1; }
 
         // squarified treemap
@@ -403,7 +404,6 @@ void Commander::dialogMulti (const String& title, const String& text, const Stri
 {
     if (dialogWin != nullptr) return;
     dialogWin = std::make_unique<AlertWindow> (title, text, MessageBoxIconType::NoIcon, this);
-    styleDialog();
     for (int i = 0; i < labels.size(); ++i) dialogWin->addTextEditor ("e" + String (i), values[i], labels[i]);
     for (int i = 0; i < buttons.size(); ++i)
     {

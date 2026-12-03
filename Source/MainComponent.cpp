@@ -1291,7 +1291,7 @@ void MainComponent::checkForUpdates (bool manual)
         String text = tr ("Je k dispozícii Korgus Player ") + info.version + tr (" (máš ") + current + ").";
         if (info.notes.isNotEmpty()) text << "\n\n" << info.notes;
         text << "\n\n" << tr ("Program sa stiahne, nahradí a znova spustí.");
-        auto opts = MessageBoxOptions().withIconType (MessageBoxIconType::InfoIcon).withTitle (tr ("Nová verzia"))
+        auto opts = MessageBoxOptions().withIconType (MessageBoxIconType::NoIcon).withTitle (tr ("Nová verzia"))
                         .withMessage (text).withButton (tr ("Aktualizovať")).withButton (tr ("Neskôr")).withButton (tr ("Preskočiť túto verziu"));
         AlertWindow::showAsync (opts, [sp, info] (int choice)
         {
@@ -1305,7 +1305,7 @@ void MainComponent::checkForUpdates (bool manual)
                 if (sp == nullptr) return;
                 sp->updateBusy = false;
                 if (err.isNotEmpty())   // chyba v okne – v Commanderi spodny riadok Playera nie je vidiet
-                    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::WarningIcon).withTitle (tr ("Aktualizácia"))
+                    AlertWindow::showAsync (MessageBoxOptions().withIconType (MessageBoxIconType::NoIcon).withTitle (tr ("Aktualizácia"))
                                                 .withMessage (err).withButton ("OK"), nullptr);
             });
         });

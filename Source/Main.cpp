@@ -21,10 +21,62 @@ public:
         setColour (TooltipWindow::backgroundColourId, col::panelHi);
         setColour (TooltipWindow::textColourId, col::text);
         setColour (TooltipWindow::outlineColourId, col::line);
+        setColour (AlertWindow::backgroundColourId, col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
+        setColour (AlertWindow::textColourId, col::text);
+        setColour (AlertWindow::outlineColourId, col::line);
+        setColour (TextEditor::backgroundColourId, col::light ? Colours::white : col::docBg);
+        setColour (TextEditor::focusedOutlineColourId, Colour (0xff6d93c9));
+    }
+
+    // ---- vyskakovacie okná (AlertWindow) jednotne ako FTP panel: bledé pozadie, bežné písmo, biele tlačidlá s rámikom
+    static bool inAlert (const Component& c) { return dynamic_cast<const AlertWindow*> (c.getParentComponent()) != nullptr; }
+    static bool isDefaultButton (const Button& b)
+    {
+        if (b.getProperties().contains ("kcSel")) return (bool) b.getProperties()["kcSel"];   // Commander: zvýraznené šípkami
+        return b.isRegisteredForShortcut (KeyPress (KeyPress::returnKey));
+    }
+    Font getAlertWindowTitleFont() override   { return FontOptions (14.0f); }
+    Font getAlertWindowMessageFont() override { return FontOptions (12.5f); }
+    Font getAlertWindowFont() override        { return FontOptions (12.5f); }
+    int getAlertWindowButtonHeight() override { return 25; }
+    Font getTextButtonFont (TextButton& b, int h) override
+    {
+        if (inAlert (b)) return FontOptions (12.5f);
+        return LookAndFeel_V4::getTextButtonFont (b, h);
+    }
+    Array<int> getWidthsForTextButtons (AlertWindow&, const Array<TextButton*>& buttons) override
+    {
+        Array<int> w;
+        for (auto* b : buttons) w.add (jmax (90, GlyphArrangement::getStringWidthInt (FontOptions (12.5f), b->getButtonText()) + 28));
+        return w;
+    }
+    void drawAlertBox (Graphics& g, AlertWindow& alert, const Rectangle<int>& textArea, TextLayout& textLayout) override
+    {
+        g.fillAll (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
+        g.setColour (col::line);
+        g.drawRect (alert.getLocalBounds(), 1);
+        textLayout.draw (g, textArea.toFloat());
+    }
+    void drawButtonText (Graphics& g, TextButton& b, bool over, bool down) override
+    {
+        if (! inAlert (b)) { LookAndFeel_V4::drawButtonText (g, b, over, down); return; }
+        g.setColour (b.isEnabled() ? col::text : col::textDim);
+        g.setFont (FontOptions (12.5f));
+        g.drawText (b.getButtonText(), b.getLocalBounds(), Justification::centred, true);
     }
 
     void drawButtonBackground (Graphics& g, Button& b, const Colour& bg, bool over, bool down) override
     {
+        if (inAlert (b))
+        {
+            auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+            const bool def = isDefaultButton (b);
+            g.setColour (down ? col::accent : (over ? col::accent.withAlpha (0.45f) : (col::light ? Colours::white : col::docBg)));
+            g.fillRoundedRectangle (r, 3.0f);
+            g.setColour (def ? (col::light ? Colour (0xff2f5384) : Colour (0xff6d93c9)) : col::line);
+            g.drawRoundedRectangle (r, 3.0f, def ? 1.4f : 1.0f);
+            return;
+        }
         auto c = bg;
         if (down) c = col::accent;
         else if (over) c = col::accentHi;

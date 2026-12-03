@@ -368,7 +368,7 @@ void NetDetail::paint (Graphics& g)
     }
     auto r = getLocalBounds().reduced (14, 10);
     g.setColour (col::text);
-    g.setFont (FontOptions (17.0f, Font::bold));
+    g.setFont (FontOptions (16.0f));
     const String dn = net.displayName (*h);
     g.drawText (dn.isNotEmpty() ? dn : h->ipText, r.removeFromTop (26), Justification::centredLeft, true);
     g.setFont (FontOptions (13.5f));

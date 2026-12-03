@@ -438,7 +438,6 @@ private:
     int tick = 0;
     std::unique_ptr<AlertWindow> dialogWin;
     std::unique_ptr<DropShadower> dialogShadow;   // tieň vysunutého okna
-    void styleDialog();                           // TC vzhľad: menšie písmo, biele tlačidlá s rámikom
     void shadowDialog();
     void closeDialogWin();
     int selButton = 0;

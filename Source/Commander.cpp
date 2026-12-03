@@ -102,70 +102,6 @@ namespace
 
 namespace
 {
-    // vzhľad dialógov Commandera ako v TC: bledé pozadie, bežné (nie tučné) písmo, biele tlačidlá s tenkým rámikom
-    struct KcDialogLook : public LookAndFeel_V4
-    {
-        void refresh()
-        {
-            setColourScheme ({ col::bg, col::panel, col::panel, col::line, col::text, col::accent, col::selText, col::accentHi, col::text });
-            setColour (AlertWindow::backgroundColourId, col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
-            setColour (AlertWindow::textColourId, col::text);
-            setColour (AlertWindow::outlineColourId, col::line);
-            setColour (TextEditor::backgroundColourId, col::light ? Colours::white : col::docBg);
-            setColour (TextEditor::outlineColourId, col::line);
-            setColour (TextEditor::focusedOutlineColourId, col::light ? Colour (0xff6d93c9) : Colour (0xff6d93c9));
-            setColour (TextEditor::textColourId, col::text);
-            setColour (TextEditor::highlightColourId, col::accent);
-            setColour (TextButton::buttonColourId, col::panelHi);
-            setColour (TextButton::textColourOffId, col::text);
-            setColour (ToggleButton::textColourId, col::text);
-            setColour (ToggleButton::tickColourId, col::text);
-        }
-        Font getAlertWindowTitleFont() override   { return FontOptions (14.0f); }
-        Font getAlertWindowMessageFont() override { return FontOptions (12.5f); }
-        Font getAlertWindowFont() override        { return FontOptions (12.5f); }
-        int getAlertWindowButtonHeight() override { return 25; }
-        Font getTextButtonFont (TextButton&, int) override { return FontOptions (12.5f); }
-        Array<int> getWidthsForTextButtons (AlertWindow&, const Array<TextButton*>& buttons) override
-        {
-            Array<int> w;
-            for (auto* b : buttons) w.add (jmax (90, GlyphArrangement::getStringWidthInt (FontOptions (12.5f), b->getButtonText()) + 28));
-            return w;
-        }
-        void drawAlertBox (Graphics& g, AlertWindow& alert, const Rectangle<int>& textArea, TextLayout& textLayout) override
-        {
-            g.fillAll (alert.findColour (AlertWindow::backgroundColourId));
-            g.setColour (alert.findColour (AlertWindow::outlineColourId));
-            g.drawRect (alert.getLocalBounds(), 1);
-            textLayout.draw (g, textArea.toFloat());
-        }
-        void drawButtonBackground (Graphics& g, Button& b, const Colour& bg, bool over, bool down) override
-        {
-            auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-            const bool def = bg == col::accentHi;   // zvýraznené tlačidlo (Enter)
-            g.setColour (down ? col::accent : (over ? col::accent.withAlpha (0.45f) : (col::light ? Colours::white : col::docBg)));
-            g.fillRoundedRectangle (r, 3.0f);
-            g.setColour (def ? (col::light ? Colour (0xff2f5384) : Colour (0xff6d93c9)) : col::line);
-            g.drawRoundedRectangle (r, 3.0f, def ? 1.4f : 1.0f);
-        }
-        void drawButtonText (Graphics& g, TextButton& b, bool, bool) override
-        {
-            g.setColour (b.isEnabled() ? col::text : col::textDim);
-            g.setFont (FontOptions (12.5f));
-            g.drawText (b.getButtonText(), b.getLocalBounds(), Justification::centred, true);
-        }
-        // menu (výbery v dialógu) ako vo zvyšku programu
-        Font getPopupMenuFont() override { return getDefaultLookAndFeel().getPopupMenuFont(); }
-        void drawPopupMenuBackground (Graphics& g, int w, int h) override { getDefaultLookAndFeel().drawPopupMenuBackground (g, w, h); }
-        void getIdealPopupMenuItemSize (const String& t, bool sep, int sh, int& w, int& h) override { getDefaultLookAndFeel().getIdealPopupMenuItemSize (t, sep, sh, w, h); }
-        void drawPopupMenuItem (Graphics& g, const Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted, bool isTicked,
-                                bool hasSubMenu, const String& text, const String& shortcutKeyText, const Drawable* icon, const Colour* textColour) override
-        {
-            getDefaultLookAndFeel().drawPopupMenuItem (g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu, text, shortcutKeyText, icon, textColour);
-        }
-    };
-
-    KcDialogLook& dialogLook() { static KcDialogLook l; return l; }
     DropShadow kcShadow() { return DropShadow (Colours::black.withAlpha (col::light ? 0.22f : 0.5f), 14, { 0, 4 }); }
 }
 
@@ -2494,7 +2430,6 @@ void Commander::dialog (const String& title, const String& text, const String* e
 {
     if (dialogWin != nullptr) return;
     dialogWin = std::make_unique<AlertWindow> (title, text, MessageBoxIconType::NoIcon, this);
-    styleDialog();
     if (edit != nullptr) dialogWin->addTextEditor ("t", *edit, {});
     if (setup) setup (*dialogWin);   // ďalšie prvky (výbery, políčka)
     for (int i = 0; i < buttons.size(); ++i)
@@ -2534,13 +2469,6 @@ void Commander::dialog (const String& title, const String& text, const String* e
     highlightButton (0, edit == nullptr);
 }
 
-void Commander::styleDialog()
-{
-    if (dialogWin == nullptr) return;
-    dialogLook().refresh();
-    dialogWin->setLookAndFeel (&dialogLook());
-}
-
 void Commander::shadowDialog()
 {
     if (dialogWin == nullptr) return;
@@ -2554,7 +2482,7 @@ void Commander::closeDialogWin()
     if (dialogWin == nullptr) return;
     auto* w = dialogWin.release();
     w->setVisible (false);
-    MessageManager::callAsync ([w] { w->setLookAndFeel (nullptr); delete w; });
+    MessageManager::callAsync ([w] { delete w; });
 }
 
 void Commander::highlightButton (int index, bool focus)
@@ -2567,6 +2495,7 @@ void Commander::highlightButton (int index, bool focus)
         if (auto* b = dialogWin->getButton (i))
         {
             const bool sel = i == selButton;
+            b->getProperties().set ("kcSel", sel);   // modrý rámik = Enter
             b->setColour (TextButton::buttonColourId, sel ? col::accentHi : col::panelHi);
             b->setColour (TextButton::textColourOffId, sel ? col::selText : col::text);
             b->repaint();
