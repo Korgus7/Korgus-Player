@@ -31,6 +31,8 @@ namespace col
     inline Colour docBg     { 0xff14191f };   // pozadie textu a tabuliek
     inline Colour docAlt    { 0xff181e25 };
     inline bool light = false;
+    inline Colour bar       { 0xff253e63 };   // horna lista (ako v NC: modra, biele ikony a text)
+    inline Colour onBar (float a) { return Colours::white.withAlpha (a); }
 
     // svetlá téma – volať pred vytvorením okna
     inline void applyTheme (bool lightTheme)
@@ -41,6 +43,7 @@ namespace col
             bg = Colour (0xfff3f4f6); panel = Colour (0xffe6e9ee); panelHi = Colour (0xffd9dee6);
             line = Colour (0xffc3cad4); accent = Colour (0xffb9cbe4); accentHi = Colour (0xffa3bbdd);
             text = Colour (0xff1f2630); textDim = Colour (0xff5d6876); gold = Colour (0xffa87b1f); selText = Colour (0xff0d1520); docBg = Colours::white; docAlt = Colour (0xfff2f4f7);
+            bar = Colour (0xff2f5384);
         }
         else
         {

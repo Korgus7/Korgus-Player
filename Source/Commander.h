@@ -22,24 +22,24 @@ public:
 
     void paint (Graphics& g) override
     {
+        // na modrej liste: biely text, zvolena cast svetlejsia
         auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (col::panelHi);
+        g.setColour (col::onBar (0.08f));
         g.fillRoundedRectangle (r, 3.0f);
         auto half = [&] (bool right) { return right ? r.withTrimmedLeft (r.getWidth() * splitAt()) : r.withWidth (r.getWidth() * splitAt()); };
-        const auto on = half (kc);
-        g.setColour (hover >= 0 && (hover == 1) != kc ? col::accentHi : col::accent);
-        g.fillRoundedRectangle (on, 3.0f);
+        g.setColour (col::onBar (hover >= 0 && (hover == 1) != kc ? 0.30f : 0.24f));
+        g.fillRoundedRectangle (half (kc), 3.0f);
         if (hover >= 0 && (hover == 1) != kc)
         {
-            g.setColour (col::panelHi.brighter (0.15f));
+            g.setColour (col::onBar (0.14f));
             g.fillRoundedRectangle (half (hover == 1), 3.0f);
         }
-        g.setColour (col::line.brighter (0.35f));
+        g.setColour (col::onBar (0.28f));
         g.drawRoundedRectangle (r, 3.0f, 1.0f);
         g.setFont (FontOptions (13.5f));
-        g.setColour (kc ? col::text : col::selText);
+        g.setColour (col::onBar (kc ? 0.75f : 1.0f));
         g.drawText ("Player", half (false), Justification::centred, false);
-        g.setColour (kc ? col::selText : col::text);
+        g.setColour (col::onBar (kc ? 1.0f : 0.75f));
         g.drawText ("Commander", half (true), Justification::centred, false);
     }
     void mouseMove (const MouseEvent& e) override { setHover (sideAt (e.x)); }
@@ -77,18 +77,28 @@ public:
     void setSubtle (bool s) { subtle = s; repaint(); }     // tlmené tlačidlo v hornej lište
     void setLit (bool l) { if (lit != l) { lit = l; repaint(); } }
     void setFontSize (float f) { fontSize = f; repaint(); }
+    bool onBar = false;
 
     void paintButton (Graphics& g, bool over, bool down) override
     {
         auto r = getLocalBounds().toFloat().reduced (0.5f);
         const bool strong = ! subtle || lit;
+        if (onBar)   // na modrej liste (FTP)
+        {
+            g.setColour (col::onBar (down ? 0.30f : (over ? 0.20f : (lit ? 0.24f : 0.10f))));
+            g.fillRoundedRectangle (r, 3.0f);
+            g.setColour (Colours::white.withAlpha (0.95f));
+            g.setFont (FontOptions (fontSize));
+            g.drawText (text, r, Justification::centred, false);
+            return;
+        }
         const Colour base = strong ? col::accent : col::panelHi;
         g.setColour (down ? col::accentHi : (over ? (strong ? col::accentHi.withAlpha (0.85f) : col::panelHi.brighter (0.15f)) : base));
         g.fillRoundedRectangle (r, 3.0f);
         g.setColour (col::line.brighter (0.35f));
         g.drawRoundedRectangle (r, 3.0f, 1.0f);
         g.setColour (strong ? col::selText : col::text);
-        g.setFont (FontOptions (fontSize, Font::bold));
+        g.setFont (FontOptions (fontSize));
         g.drawText (text, r, Justification::centred, false);
     }
 

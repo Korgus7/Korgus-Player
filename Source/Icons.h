@@ -232,12 +232,14 @@ public:
         auto r = getLocalBounds().toFloat();
         if (over || down || background)
         {
-            g.setColour (down ? col::accent : (over ? col::accentHi.withAlpha (0.8f) : col::panelHi.withAlpha (0.85f)));
+            if (onBar) g.setColour (col::onBar (down ? 0.26f : (over ? 0.18f : 0.10f)));   // na modrej liste
+            else g.setColour (down ? col::accent : (over ? col::accentHi.withAlpha (0.8f) : col::panelHi.withAlpha (0.85f)));
             g.fillRoundedRectangle (r, radius);
         }
         const float s = jmin (r.getHeight() - 10.0f, maxIcon);
         auto iconArea = text.isEmpty() ? r.withSizeKeepingCentre (s, s) : Rectangle<float> (r.getX() + 7, r.getCentreY() - s / 2, s, s);
-        g.setColour (! isEnabled() ? col::textDim.withAlpha (0.4f) : (active ? col::gold : col::text));
+        if (onBar) g.setColour (! isEnabled() ? col::onBar (0.35f) : (active ? Colour (0xffe6c27a) : Colours::white.withAlpha (0.95f)));
+        else g.setColour (! isEnabled() ? col::textDim.withAlpha (0.4f) : (active ? col::gold : col::text));
         g.fillPath (makeIcon (icon, iconArea));
         if (text.isNotEmpty())
         {
@@ -247,6 +249,7 @@ public:
     }
 
     bool background = false;
+    bool onBar = false;   // tlacidlo v hornej (modrej) liste
 
 private:
     float maxIcon = 18.0f;

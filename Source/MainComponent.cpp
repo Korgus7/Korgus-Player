@@ -489,10 +489,8 @@ void MainComponent::paint (Graphics& g)
     if (! firstPaintDone) { firstPaintDone = true; MessageManager::callAsync ([] { startlog::mark ("prvé vykreslenie okna"); }); }
     g.fillAll (col::bg);
     auto top = getLocalBounds().removeFromTop (topH);
-    g.setColour (col::panel);
+    g.setColour (col::bar);   // modra horna lista ako v NC
     g.fillRect (top);
-    g.setColour (col::line);
-    g.fillRect (top.removeFromBottom (1));
     if (kcMode) return;
     g.setColour (col::text);
     g.setFont (FontOptions (15.0f));
@@ -634,6 +632,13 @@ void MainComponent::resized()
     if (editor) editor->setBounds (getLocalBounds());
     auto r = getLocalBounds();
     auto top = r.removeFromTop (topH);
+    // vsetky tlacidla hornej listy kreslit pre modru listu
+    for (auto* c : std::initializer_list<Component*> { &upButton, &filterButton, &sortButton, &viewButton, &dualButton, &settingsButton, &copyPathButton,
+                                                        &slideshowButton, &placesButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton,
+                                                        &kcCmdButton, &kcShellButton, &kcViewButton })
+        if (auto* ib = dynamic_cast<IconButton*> (c)) ib->onBar = true;
+    kcFtpButton.onBar = true;
+    for (auto& b : placeButtons) b->onBar = true;
     modeButton.setBounds (top.reduced (6, 0).removeFromLeft (ModeSwitch::idealWidth() + 6).reduced (3, 11));
     // rychle priecinky hned za prepinacom KP / KC
     int placesRight = modeButton.getRight() + 6;
