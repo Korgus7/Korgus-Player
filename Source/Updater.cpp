@@ -61,14 +61,16 @@ void install (const Info& info, std::function<void (String)> done)
         MemoryBlock mb;
         const auto exe = exeFile();
         const auto fresh = exe.getSiblingFile (exe.getFileNameWithoutExtension() + ".new");
-        const auto old = exe.getSiblingFile (exe.getFileNameWithoutExtension() + ".old");
+        // stary subor moze este drzat iny (zaseknuty) Player – vtedy pouzit nove meno .old, .1.old, .2.old…
+        auto old = exe.getSiblingFile (exe.getFileNameWithoutExtension() + ".old");
+        for (int i = 1; old.exists() && ! old.deleteFile() && i < 20; ++i)
+            old = exe.getSiblingFile (exe.getFileNameWithoutExtension() + "." + String (i) + ".old");
         if (! download (info.url, mb) || mb.getSize() < 1000000 || static_cast<const char*> (mb.getData())[0] != 'M')
             err = tr ("Novú verziu sa nepodarilo stiahnuť.");
         else if (! fresh.replaceWithData (mb.getData(), mb.getSize()))
             err = tr ("Do priečinka programu sa nedá zapisovať: ") + exe.getParentDirectory().getFullPathName();
         else
         {
-            old.deleteFile();
             // bežiace exe sa vo Windows nedá prepísať, ale dá sa premenovať
             if (! exe.moveFileTo (old)) { fresh.deleteFile(); err = tr ("Program sa nedá nahradiť – pravdepodobne beží ešte iný Korgus Player (aj skrytý). Zatvor ho v Správcovi úloh alebo reštartuj počítač a skús znova."); }
             else if (! fresh.moveFileTo (exe)) { old.moveFileTo (exe); err = tr ("Program sa nedá nahradiť."); }
