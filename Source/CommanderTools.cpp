@@ -44,7 +44,7 @@ namespace
             kcPaintPopup (g, card());
             g.setColour (col::text);
             g.setFont (FontOptions (14.0f));
-            g.drawText (title, card().removeFromTop (36).reduced (14, 0).withTrimmedRight (30), Justification::centredLeft, true);
+            g.drawText (title, card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
         }
         void resized() override
         {
@@ -53,7 +53,7 @@ namespace
             if (actionB.isVisible())
             {
                 auto b = r.removeFromBottom (31).withTrimmedTop (6);
-                actionB.setBounds (b.removeFromRight (jmax (110, GlyphArrangement::getStringWidthInt (FontOptions (12.5f), actionB.getButtonText()) + 28)));
+                actionB.setBounds (b.withSizeKeepingCentre (jmax (110, GlyphArrangement::getStringWidthInt (FontOptions (12.5f), actionB.getButtonText()) + 28), b.getHeight()));
             }
             list.setBounds (r);
         }
@@ -129,7 +129,7 @@ namespace
             g.drawRect (card, 1.0f);
             g.setColour (col::text);
             g.setFont (FontOptions (15.0f));
-            g.drawText (tr ("Prehľad diskov"), cardRect().removeFromTop (headH).withTrimmedLeft (16).withTrimmedTop (4), Justification::centredLeft, true);
+            g.drawText (tr ("Prehľad diskov"), cardRect().removeFromTop (headH).reduced (40, 0).withTrimmedTop (4), Justification::centred, true);
             // krížik
             {
                 auto x = closeRect().toFloat();
@@ -271,7 +271,7 @@ namespace
             g.setColour (col::text);
             g.setFont (FontOptions (14.0f));
             g.drawText (tr ("Čo zaberá miesto: ") + dir.getFullPathName() + (loading ? String() : "  (" + sizeText (total) + ")"),
-                        card().removeFromTop (36).reduced (14, 0).withTrimmedRight (30), Justification::centredLeft, true);
+                        card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
             auto area = mapArea();
             if (loading)
             {
@@ -300,10 +300,10 @@ namespace
         void resized() override
         {
             closeB.setBounds (card().getRight() - 32, card().getY() + 4, 28, 28);
-            auto b = card().reduced (12).removeFromBottom (25);
-            openB.setBounds (b.removeFromRight (130));
-            b.removeFromRight (6);
-            upB.setBounds (b.removeFromRight (130));
+            auto b = card().reduced (12).removeFromBottom (25).withSizeKeepingCentre (2 * 130 + 8, 25);   // tlačidlá v strede
+            upB.setBounds (b.removeFromLeft (130));
+            b.removeFromLeft (8);
+            openB.setBounds (b.removeFromLeft (130));
             layout();
         }
         void mouseMove (const MouseEvent& e) override { const int h = at (e.position); if (h != hover) { hover = h; repaint(); } }
@@ -416,6 +416,7 @@ void Commander::dialogMulti (const String& title, const String& text, const Stri
     dialogWin->setSize (jmin (560, getWidth() - 40), dialogWin->getHeight());
     for (int i = 0; i < labels.size(); ++i)
         if (auto* ed = dialogWin->getTextEditor ("e" + String (i))) ed->setSize (dialogWin->getWidth() - 50, ed->getHeight());
+    kcCentreAlert (*dialogWin);
     dialogWin->setCentrePosition (getLocalBounds().getCentre());
     shadowDialog();
     const int n = labels.size();

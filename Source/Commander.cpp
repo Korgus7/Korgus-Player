@@ -2452,6 +2452,7 @@ void Commander::dialog (const String& title, const String& text, const String* e
         ed->setSize (dialogWin->getWidth() - 50, ed->getHeight());
         ed->selectAll();
     }
+    kcCentreAlert (*dialogWin);
     dialogWin->setCentrePosition (getLocalBounds().getCentre());
     shadowDialog();
 
@@ -2704,7 +2705,7 @@ namespace
             g.setColour (col::line); g.drawRect (card(), 1);
             auto a = card().reduced (14, 10);
             g.setColour (col::text); g.setFont (FontOptions (13.5f));
-            g.drawText (title(), a.removeFromTop (22), Justification::centredLeft);
+            g.drawText (title(), a.removeFromTop (22), Justification::centred);
             g.setFont (FontOptions (12.0f)); g.setColour (col::text.withAlpha (0.85f));
             g.drawText (tr ("Z: ") + from, a.removeFromTop (17), Justification::centredLeft, true);
             g.drawText (tr ("Do: ") + to, a.removeFromTop (17), Justification::centredLeft, true);
@@ -2732,10 +2733,13 @@ namespace
         }
         void resized() override
         {
+            // tlačidlá v strede ako vo všetkých oknách
             auto b = card().reduced (14, 12).removeFromBottom (25);
-            cancelB.setBounds (b.removeFromRight (90)); b.removeFromRight (6);
-            if (pauseB.isVisible()) { pauseB.setBounds (b.removeFromRight (90)); b.removeFromRight (6); }
-            bgB.setBounds (b.removeFromRight (90));
+            const int n = pauseB.isVisible() ? 3 : 2, w = 90, gap = 8;
+            b = b.withSizeKeepingCentre (n * w + (n - 1) * gap, b.getHeight());
+            bgB.setBounds (b.removeFromLeft (w)); b.removeFromLeft (gap);
+            if (pauseB.isVisible()) { pauseB.setBounds (b.removeFromLeft (w)); b.removeFromLeft (gap); }
+            cancelB.setBounds (b.removeFromLeft (w));
         }
     };
 

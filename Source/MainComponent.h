@@ -248,6 +248,7 @@ private:
     std::unique_ptr<Transfer> transfer;
     std::function<void (Transfer&)> transferDone;
     struct Poll : Timer { std::function<void()> fn; void timerCallback() override { fn(); } } transferPoll;
+    Poll placePoll;   // zvýraznenie rýchleho priečinka, v ktorom práve si
     bool startTransfer (std::vector<Transfer::Item> items, bool move, std::function<void (Transfer&)> done);
     void afterMoved (const File& from, const File& to, FileGrid& source);
     void openVideoFullscreen();

@@ -713,7 +713,7 @@ namespace
             g.fillAll (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
             g.setColour (col::text);
             g.setFont (FontOptions (13.5f));
-            g.drawText (tr ("FTP pripojenie"), getLocalBounds().removeFromTop (34).reduced (13, 0), Justification::centredLeft);
+            g.drawText (tr ("FTP pripojenie"), getLocalBounds().removeFromTop (34).reduced (13, 0), Justification::centred);
         }
         void resized() override
         {
@@ -727,9 +727,10 @@ namespace
             passive.setBounds (r.removeFromTop (24).withTrimmedLeft (126));
             tls.setBounds (r.removeFromTop (24).withTrimmedLeft (126));
             auto b = r.removeFromBottom (37).withTrimmedBottom (12);
-            cancel.setBounds (b.removeFromRight (100));
-            b.removeFromRight (6);
-            save.setBounds (b.removeFromRight (100));
+            b = b.withSizeKeepingCentre (2 * 100 + 8, b.getHeight());   // tlačidlá v strede
+            save.setBounds (b.removeFromLeft (100));
+            b.removeFromLeft (8);
+            cancel.setBounds (b.removeFromLeft (100));
         }
         void visibilityChanged() override { if (isShowing()) ed[0]->grabKeyboardFocus(); }
 
@@ -778,7 +779,7 @@ void FtpManager::paint (Graphics& g)
     g.drawRect (card, 1.0f);
     g.setColour (col::text);
     g.setFont (FontOptions (13.5f));
-    g.drawText (tr ("FTP pripojenia"), cardRect().removeFromTop (36).withTrimmedLeft (14), Justification::centredLeft);
+    g.drawText (tr ("FTP pripojenia"), cardRect().removeFromTop (36).reduced (40, 0), Justification::centred);
     {
         auto x = closeRect().toFloat();
         if (closeHover) { g.setColour (col::panelHi); g.fillRoundedRectangle (x, 3.0f); }

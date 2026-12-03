@@ -436,6 +436,23 @@ MainComponent::MainComponent (const String& commandLine)
     };
     drivePoll.fn();
     drivePoll.startTimer (4000);
+    placePoll.fn = [this]
+    {
+        // rýchly priečinok, v ktorom práve si (alebo v jeho podpriečinku), svieti modro – najkonkrétnejší z nich
+        const File cur = kcMode ? (commander != nullptr ? commander->activePanel().getFolder() : File()) : grid.getFolder();
+        int best = -1;
+        for (int i = 0; i < (int) placeDirs.size(); ++i)
+            if (cur == placeDirs[(size_t) i] || cur.isAChildOf (placeDirs[(size_t) i]))
+                if (best < 0 || placeDirs[(size_t) i].isAChildOf (placeDirs[(size_t) best])) best = i;
+        kcFtpButton.setLit (kcMode && commander != nullptr && commander->ftpConnected());   // FTP svieti, keď je pripojené
+        for (int i = 0; i < (int) placeButtons.size(); ++i)
+        {
+            auto& b = placeButtons[(size_t) i];
+            b->activeFill = true;
+            if (b->isActive() != (i == best)) b->setActive (i == best);
+        }
+    };
+    placePoll.startTimer (300);
    #if JUCE_WINDOWS
     if (settings().getBoolValue ("autoUpdate", true))
     {
@@ -473,6 +490,7 @@ MainComponent::MainComponent (const String& commandLine)
 MainComponent::~MainComponent()
 {
     transferPoll.stopTimer();
+    placePoll.stopTimer();
     transfer.reset();
     videoPoll.stopTimer();
     videoExport.reset();
@@ -2753,6 +2771,7 @@ void MainComponent::renameSelected()
     renameWindow->setSize (jmin (520, getWidth() - 40), renameWindow->getHeight());
     if (auto* ed = renameWindow->getTextEditor ("name"))
         ed->setSize (renameWindow->getWidth() - 50, ed->getHeight());
+    kcCentreAlert (*renameWindow);
     renameWindow->setCentrePosition (getLocalBounds().getCentre());
 
     Component::SafePointer<MainComponent> sp (this);

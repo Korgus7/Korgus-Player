@@ -145,6 +145,23 @@ public:
     }
 };
 
+// po zmene šírky AlertWindow dať tlačidlá a textové polia znova do stredu (JUCE ich pri setSize neposunie)
+inline void kcCentreAlert (AlertWindow& w)
+{
+    int total = 0, n = 0;
+    for (int i = 0; i < w.getNumButtons(); ++i) if (auto* b = w.getButton (i)) { total += b->getWidth(); ++n; }
+    if (n > 0)
+    {
+        const int gap = 8;
+        int x = (w.getWidth() - total - gap * (n - 1)) / 2;
+        for (int i = 0; i < w.getNumButtons(); ++i)
+            if (auto* b = w.getButton (i)) { b->setTopLeftPosition (x, b->getY()); x += b->getWidth() + gap; }
+    }
+    for (auto* c : w.getChildren())
+        if (dynamic_cast<TextEditor*> (c) != nullptr || dynamic_cast<ComboBox*> (c) != nullptr)
+            c->setTopLeftPosition ((w.getWidth() - c->getWidth()) / 2, c->getY());
+}
+
 // spoločný podklad vyskakovacieho okna: tieň, bledé pozadie, tenký rámik (komponent má okraj kcPopupM na tieň)
 constexpr int kcPopupM = 16;
 inline void kcPaintPopup (Graphics& g, juce::Rectangle<int> card)

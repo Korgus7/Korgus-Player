@@ -81,9 +81,10 @@ public:
         const bool strong = ! subtle || lit;
         if (onBar)   // na modrej liste (FTP)
         {
-            g.setColour (col::onBar (down ? 0.30f : (over ? 0.20f : (lit ? 0.24f : 0.10f))));
+            if (lit) g.setColour (Colour (0xff2f80ff).brighter (over && ! down ? 0.12f : 0.0f));   // zapnuté (pripojené) = modré
+            else g.setColour (col::onBar (down ? 0.30f : (over ? 0.20f : 0.10f)));
             g.fillRoundedRectangle (r, 3.0f);
-            g.setColour (Colours::white.withAlpha (0.95f));
+            g.setColour (lit ? Colours::white : Colours::white.withAlpha (0.95f));
             g.setFont (FontOptions (fontSize));
             g.drawText (text, r, Justification::centred, false);
             return;
@@ -326,6 +327,11 @@ public:
     bool handleKey (const KeyPress& key);
     void setActive (CmdPanel& p);
     CmdPanel& activePanel() { return *act; }
+    bool ftpConnected() const   // niektorý panel je pripojený na FTP (nie mobil)
+    {
+        for (auto* p : { &left, &right }) if (auto s = p->session(); s != nullptr && ! s->isMtp()) return true;
+        return false;
+    }
     CmdPanel& otherPanel() { return act == &left ? right : left; }
     void dropped (CmdPanel& from, CmdPanel& to, bool move);
     void droppedFromOutside (const Array<File>& files, const File& target, CmdPanel& to);
