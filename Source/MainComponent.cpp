@@ -175,10 +175,11 @@ MainComponent::MainComponent (const String& commandLine)
     addAndMakeVisible (status);
     addAndMakeVisible (playerBar);
 
-    searchBox.setTextToShowWhenEmpty (tr ("Hľadať (Ctrl+F) · Enter = aj v podpriečinkoch"), col::text.withAlpha (0.55f));
-    searchBox.setColour (TextEditor::backgroundColourId, col::light ? Colours::white : col::bg);
-    searchBox.setColour (TextEditor::outlineColourId, col::accentHi.withAlpha (0.8f));
-    searchBox.setColour (TextEditor::focusedOutlineColourId, col::accentHi);
+    // bez textu v poli – napoveda je v bublinke; pozadie a ramik so zaoblenim 3 px kresli MainComponent::paint
+    searchBox.setTooltip (tr ("Hľadať (Ctrl+F) · Enter = aj v podpriečinkoch"));
+    searchBox.setColour (TextEditor::backgroundColourId, Colours::transparentBlack);
+    searchBox.setColour (TextEditor::outlineColourId, Colours::transparentBlack);
+    searchBox.setColour (TextEditor::focusedOutlineColourId, Colours::transparentBlack);
     searchBox.setColour (TextEditor::textColourId, col::text);
     searchBox.setIndents (28, 0);
     searchBox.setJustification (Justification::centredLeft);
@@ -492,6 +493,14 @@ void MainComponent::paint (Graphics& g)
     auto top = getLocalBounds().removeFromTop (topH);
     g.setColour (col::bar);   // modra horna lista ako v NC
     g.fillRect (top);
+    if (! kcMode && searchBox.isVisible())
+    {
+        const auto sb = searchBox.getBounds().toFloat();
+        g.setColour (col::light ? Colours::white : col::bg);
+        g.fillRoundedRectangle (sb, 3.0f);
+        g.setColour (col::accentHi.withAlpha (0.8f));
+        g.drawRoundedRectangle (sb.reduced (0.5f), 3.0f, 1.0f);
+    }
     if (kcMode) return;
     g.setColour (col::text);
     g.setFont (FontOptions (15.0f));
