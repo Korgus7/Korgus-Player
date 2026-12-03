@@ -67,7 +67,7 @@ namespace
     {
         // biely disk s tmavsim obrysom (navrh A)
         auto b = r.withSizeKeepingCentre (jmin (r.getWidth(), 20.0f), 9.0f);   // plochy disk ako v TC, vyska sa nemeni s listou
-        g.setColour (Colours::white);
+        g.setColour (col::light ? Colour (0xffd2d8e0) : Colour (0xff8f99a6));   // odtien 2
         g.fillRoundedRectangle (b, 2.5f);
         g.setColour (c);
         g.drawRoundedRectangle (b, 2.0f, 1.2f);
@@ -1287,7 +1287,7 @@ void CmdPanel::paint (Graphics& g)
         else
         {
             // disky bledosive (ako vo Windows), pismeno normalne
-            const auto dc = col::light ? Colour (0xff6b7684) : Colour (0xff4a5564);   // obrys disku
+            const auto dc = col::light ? Colour (0xff4f5a68) : Colour (0xffc3cad4);   // obrys disku (odtien 2)
             if (isUsb (d)) drawUsbIcon (g, r.toFloat().removeFromLeft (25).withSizeKeepingCentre (21.0f, 14.0f), dc);
             else drawDriveIcon (g, r.toFloat().removeFromLeft (25).reduced (2, 2), dc);
             g.setColour (col::text);   // pismeno disku normalne, len ikona je bleda
