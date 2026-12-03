@@ -15,53 +15,49 @@ namespace kp
 class ModeSwitch : public Component, public TooltipClient
 {
 public:
+    // jedno tlačidlo: ukazuje, kam sa prepneš (v Playeri „Commander“, v Commanderi „Player“); kde si, ukáže nadpis okna
     ModeSwitch() { setMouseCursor (MouseCursor::PointingHandCursor); setWantsKeyboardFocus (false); }
     std::function<void (bool commander)> onChange;
     void setCommanderMode (bool c) { if (kc != c) { kc = c; repaint(); } }
-    static int idealWidth() { return 170; }
+    static int idealWidth() { return 132; }
 
     void paint (Graphics& g) override
     {
-        // na modrej liste: biely text, zvolena cast svetlejsia
-        auto r = getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (col::onBar (0.08f));
+        auto r = getLocalBounds().toFloat();
+        g.setColour (col::onBar (down ? 0.26f : (hover ? 0.18f : 0.10f)));
         g.fillRoundedRectangle (r, 3.0f);
-        auto half = [&] (bool right) { return right ? r.withTrimmedLeft (r.getWidth() * splitAt()) : r.withWidth (r.getWidth() * splitAt()); };
-        g.setColour (col::onBar (hover >= 0 && (hover == 1) != kc ? 0.30f : 0.24f));
-        g.fillRoundedRectangle (half (kc), 3.0f);
-        if (hover >= 0 && (hover == 1) != kc)
+        g.setColour (Colours::white);
+        auto ic = juce::Rectangle<float> (r.getX() + 10.0f, r.getCentreY() - 7.0f, 18.0f, 14.0f);
+        if (kc)
         {
-            g.setColour (col::onBar (0.14f));
-            g.fillRoundedRectangle (half (hover == 1), 3.0f);
+            Path p;   // prehrávanie → Player
+            p.addTriangle (ic.getX() + 4.0f, ic.getY(), ic.getX() + 4.0f, ic.getBottom(), ic.getRight() - 1.0f, ic.getCentreY());
+            g.fillPath (p);
         }
-        g.setColour (col::onBar (0.28f));
-        g.drawRoundedRectangle (r, 3.0f, 1.0f);
+        else
+        {
+            g.drawRoundedRectangle (ic.reduced (0.7f), 1.5f, 1.4f);   // dva panely → Commander
+            g.drawLine (ic.getCentreX(), ic.getY() + 0.7f, ic.getCentreX(), ic.getBottom() - 0.7f, 1.4f);
+        }
         g.setFont (FontOptions (13.5f));
-        g.setColour (col::onBar (kc ? 0.75f : 1.0f));
-        g.drawText ("Player", half (false), Justification::centred, false);
-        g.setColour (col::onBar (kc ? 1.0f : 0.75f));
-        g.drawText ("Commander", half (true), Justification::centred, false);
+        g.drawText (kc ? "Player" : "Commander", r.withTrimmedLeft (36.0f), Justification::centredLeft, false);
     }
-    void mouseMove (const MouseEvent& e) override { setHover (sideAt (e.x)); }
-    void mouseExit (const MouseEvent&) override { setHover (-1); }
-    void mouseDown (const MouseEvent& e) override
+    void mouseEnter (const MouseEvent&) override { hover = true; repaint(); }
+    void mouseExit (const MouseEvent&) override { hover = false; repaint(); }
+    void mouseDown (const MouseEvent&) override { down = true; repaint(); }
+    void mouseUp (const MouseEvent& e) override
     {
-        const bool c = sideAt (e.x) == 1;
-        if (c != kc && onChange) onChange (c);
+        down = false; repaint();
+        if (getLocalBounds().contains (e.getPosition()) && onChange) onChange (! kc);
     }
     String getTooltip() override
     {
-        const auto p = getMouseXYRelative();
-        return sideAt (p.x) == 1 ? tr ("Korgus Commander – dva panely na prácu so súbormi")
-                                 : tr ("Korgus Player – náhľady, fotky, hudba a video");
+        return kc ? tr ("Prepnúť do Korgus Player – náhľady, fotky, hudba a video")
+                  : tr ("Prepnúť do Korgus Commander – dva panely na prácu so súbormi");
     }
 
 private:
-    bool kc = false;
-    int hover = -1;
-    float splitAt() const { return 0.42f; }
-    int sideAt (int x) const { return x >= roundToInt (getWidth() * splitAt()) ? 1 : 0; }
-    void setHover (int h) { if (hover != h) { hover = h; repaint(); } }
+    bool kc = false, hover = false, down = false;
 };
 
 // Tlačidlo s textom (FTP v hornej lište Commandera)

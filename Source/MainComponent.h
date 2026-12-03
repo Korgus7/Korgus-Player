@@ -166,6 +166,8 @@ private:
     std::unique_ptr<Commander> commander;
     ThumbCache kcThumbs { 120 };          // náhľady v Korgus Commanderi
     bool kcMode = false;
+    void updateTitle();
+    void parentHierarchyChanged() override { updateTitle(); }
     void setCommander (bool on);
     std::unique_ptr<DocumentWindow> netWindow;   // prenos z mobilu
     void openNetScanner();

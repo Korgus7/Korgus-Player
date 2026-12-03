@@ -785,6 +785,13 @@ void MainComponent::openWifi()
     netWindow = std::move (w);
 }
 
+void MainComponent::updateTitle()
+{
+    // nadpis okna ukáže, kde si (prepínač v lište ukazuje, kam sa prepneš)
+    if (auto* w = getTopLevelComponent(); w != nullptr && w != this)
+        w->setName ((kcMode ? "Korgus Commander " : "Korgus Player ") + JUCEApplication::getInstance()->getApplicationVersion());
+}
+
 void MainComponent::setCommander (bool on)
 {
     if (on && viewFromKc)
@@ -798,6 +805,7 @@ void MainComponent::setCommander (bool on)
     kcMode = on;
     settings().setValue ("kcMode", on);
     modeButton.setCommanderMode (on);
+    updateTitle();
     Component* parts[] = { &upButton, &filterButton, &sortButton, &viewButton, &dualButton, &settingsButton, &copyPathButton,
                            &slideshowButton, &searchBox, &sizeSlider, &tree, &bar1, &grid, &bar2, &status, &playerBar, &tabs };
     for (auto* c : parts) c->setVisible (! on);
