@@ -65,8 +65,8 @@ namespace
 
     void drawDriveIcon (Graphics& g, Rectangle<float> r, Colour c)
     {
-        auto b = r.withSizeKeepingCentre (r.getWidth(), r.getHeight() * 0.55f);
-        g.setColour (c.withAlpha (0.25f));
+        auto b = r.withSizeKeepingCentre (r.getWidth(), r.getHeight() * 0.6f);
+        g.setColour (c.withAlpha (0.18f));
         g.fillRoundedRectangle (b, 2.0f);
         g.setColour (c);
         g.drawRoundedRectangle (b, 2.0f, 1.2f);
@@ -252,7 +252,7 @@ std::vector<CmdPanel::DriveBtn> CmdPanel::driveButtons() const
     std::vector<DriveBtn> v;
     auto r = driveArea().reduced (4, 3);
     for (auto& d : drives)
-        v.push_back ({ r.removeFromLeft (38), d, 0 });
+        v.push_back ({ r.removeFromLeft (44), d, 0 });
     // mobily cez USB (MTP) hned za diskami
     const auto& ph = mtp::devices();
     for (int i = 0; i < (int) ph.size(); ++i)
@@ -1286,11 +1286,11 @@ void CmdPanel::paint (Graphics& g)
         else
         {
             // disky bledosive (ako vo Windows), pismeno normalne
-            const auto dc = col::light ? Colour (0xff8a939f) : Colour (0xffa9b2be);
-            if (isUsb (d)) drawUsbIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), dc);
-            else drawDriveIcon (g, r.toFloat().removeFromLeft (20).reduced (2, 3), dc);
+            const auto dc = col::light ? Colour (0xffa3acb8) : Colour (0xffb9c1cc);
+            if (isUsb (d)) drawUsbIcon (g, r.toFloat().removeFromLeft (25).reduced (2, 2), dc);
+            else drawDriveIcon (g, r.toFloat().removeFromLeft (25).reduced (2, 2), dc);
             g.drawText (d.getFullPathName().upToFirstOccurrenceOf (":", false, false).toLowerCase(),
-                        r.withTrimmedLeft (22), Justification::centredLeft, false);
+                        r.withTrimmedLeft (27), Justification::centredLeft, false);
         }
     }
     {
