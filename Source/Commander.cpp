@@ -1289,6 +1289,7 @@ void CmdPanel::paint (Graphics& g)
             const auto dc = col::light ? Colour (0xffa3acb8) : Colour (0xffb9c1cc);
             if (isUsb (d)) drawUsbIcon (g, r.toFloat().removeFromLeft (25).reduced (2, 2), dc);
             else drawDriveIcon (g, r.toFloat().removeFromLeft (25).reduced (2, 2), dc);
+            g.setColour (col::text);   // pismeno disku normalne, len ikona je bleda
             g.drawText (d.getFullPathName().upToFirstOccurrenceOf (":", false, false).toLowerCase(),
                         r.withTrimmedLeft (27), Justification::centredLeft, false);
         }
