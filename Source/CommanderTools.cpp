@@ -156,15 +156,11 @@ namespace
                 auto bar = Rectangle<float> ((float) r.getX() + 164.0f, (float) r.getCentreY() - 7.0f, (float) r.getWidth() - 164.0f - 236.0f, 14.0f);
                 g.setColour (col::light ? Colour (0xffe4e9f0) : col::docBg);
                 g.fillRoundedRectangle (bar, 1.0f);
-                g.setColour (Colours::black.withAlpha (col::light ? 0.10f : 0.25f));     // vtlačená dráha
-                g.fillRect (bar.withHeight (1.5f).reduced (1.0f, 0.0f));
                 auto fillR = bar.withWidth ((float) (bar.getWidth() * used));
                 if (fillR.getWidth() >= 2.0f)
                 {
-                    DropShadow (Colours::black.withAlpha (0.25f), 3, { 0, 1 }).drawForRectangle (g, fillR.toNearestInt());
                     const bool full = used > 0.9;
-                    const Colour c1 = full ? Colour (0xffd27a72) : Colour (0xff86a9d8), c2 = full ? Colour (0xffb0524b) : Colour (0xff5b82bb);
-                    g.setGradientFill (ColourGradient (c1, 0.0f, fillR.getY(), c2, 0.0f, fillR.getBottom(), false));
+                    g.setColour (full ? Colour (0xffc2655e) : Colour (0xff7096c9));   // ploché, bez tieňovania
                     g.fillRoundedRectangle (fillR, 1.0f);
                 }
                 const String pct = String (roundToInt (used * 100)) + " %";
