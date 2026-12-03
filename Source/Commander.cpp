@@ -65,13 +65,15 @@ namespace
 
     void drawDriveIcon (Graphics& g, Rectangle<float> r, Colour c)
     {
-        // biely disk s tmavsim obrysom (navrh A)
-        auto b = r.withSizeKeepingCentre (jmin (r.getWidth(), 20.0f), 9.0f);   // plochy disk ako v TC, vyska sa nemeni s listou
-        g.setColour (col::light ? Colour (0xffd2d8e0) : Colour (0xff8f99a6));   // odtien 2
+        // dvojfarebny plochy disk (navrh 2): spodna cast tmavsia, bodka hore vpravo; vyska sa nemeni s listou
+        auto b = r.withSizeKeepingCentre (jmin (r.getWidth(), 20.0f), 10.0f);
+        g.setColour (col::light ? Colour (0xffd2d8e0) : Colour (0xff8f99a6));
         g.fillRoundedRectangle (b, 1.0f);
+        g.setColour (c.withAlpha (0.35f));
+        g.fillRect (Rectangle<float>::leftTopRightBottom (b.getX() + 0.6f, b.getCentreY() + 1.0f, b.getRight() - 0.6f, b.getBottom() - 0.6f));
         g.setColour (c);
         g.drawRoundedRectangle (b, 1.0f, 1.2f);
-        g.fillEllipse (Rectangle<float> (2.6f, 2.6f).withCentre ({ b.getRight() - 3.5f, b.getCentreY() }));
+        g.fillEllipse (Rectangle<float> (2.4f, 2.4f).withCentre ({ b.getRight() - 3.5f, b.getCentreY() - 1.8f }));
     }
 
     // USB kľúč: konektor vľavo, telo vpravo
