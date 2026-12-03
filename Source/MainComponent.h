@@ -91,7 +91,8 @@ private:
     void undo();
     void deleteMarked();
     void newFolder();
-    bool viewFromKc = false;   // Player otvoreny cez F3 v Commanderi   // novy priecinok v aktualnom priecinku
+    bool viewFromKc = false;
+    File viewedFromKc;   // subor otvoreny cez F3 z Commandera   // Player otvoreny cez F3 v Commanderi   // novy priecinok v aktualnom priecinku
     void renameSelected();
     void rotateMarked (bool clockwise);
     void resizeDialog();

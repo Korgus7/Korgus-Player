@@ -31,7 +31,15 @@ MainComponent::MainComponent (const String& commandLine)
     startlog::mark ("nastavenia Playera načítané");
     commander = std::make_unique<Commander> (settings());
     startlog::mark ("Commander vytvorený");
-    commander->onView = [this] (const File& f) { setCommander (false); viewFromKc = true; openFolder (f.getParentDirectory(), f); };
+    commander->onView = [this] (const File& f)
+    {
+        // F3 z Commandera: skladba sa spusti len ked je zapnute Auto
+        setCommander (false);
+        viewFromKc = true; viewedFromKc = f;
+        preview.quietNext = ! preview.autoPlay;
+        openFolder (f.getParentDirectory(), f);
+        preview.quietNext = false;
+    };
     addChildComponent (*commander);
     // rýchly náhľad v Commanderi (Ctrl+Q) = náhľad Playera v druhom paneli
     commander->onWifi = [this] { openWifi(); };
@@ -647,7 +655,7 @@ void MainComponent::resized()
             constexpr int n = 7;
             int total = gap * (n - 1);
             for (int w : ws) total += w;
-            int x = top.getCentreX() - total / 2;
+            int x = kcViewButton.getX() - 10 - total;   // zarovnane vpravo, pred ozubenym kolieskom
             for (int i = 0; i < n; ++i) { bs[i]->setBounds (x, top.getCentreY() - h / 2, ws[i], h); x += ws[i] + gap; }
         }
         commander->setBounds (r);
@@ -763,7 +771,13 @@ void MainComponent::openWifi()
 
 void MainComponent::setCommander (bool on)
 {
-    if (on) viewFromKc = false;
+    if (on && viewFromKc)
+    {
+        // spat do Commandera: zastavit to, co sa spustilo pri F3
+        if (player.getCurrent() == viewedFromKc) player.stop();
+        preview.stopPlayback();
+    }
+    if (on) { viewFromKc = false; viewedFromKc = File(); }
     if (! on && commander != nullptr && commander->isQuick()) commander->toggleQuick();
     kcMode = on;
     settings().setValue ("kcMode", on);
@@ -2210,7 +2224,8 @@ void MainComponent::selectionChanged (const File& f)
 
     // zvuk: prehrať (zoznam = zvuky v priečinku); tá istá skladba sa nespúšťa odznova
     // (hneď po otvorení programu sa nič samo nespúšťa); aj v dvoch paneloch
-    if (kindOf (f) == Kind::Audio && f != player.getCurrent() && ! preview.quietNext && ! kcMode)
+    if (kindOf (f) == Kind::Audio && f != player.getCurrent() && ! preview.quietNext && ! kcMode
+        && ! (viewFromKc && f == viewedFromKc && ! preview.autoPlay))   // F3 z Commandera bez Auto nehra
         player.play (f, audioPlaylist());
 
     if (dual || kcMode) return;   // v dvoch paneloch a v Commanderi je náhľad skrytý
