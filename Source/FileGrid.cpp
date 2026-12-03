@@ -888,7 +888,7 @@ void FileGrid::paintRow (Graphics& g, int index, Rectangle<int> r)
                 const auto& pk = info->peaks;
                 if (! pk.empty() && ! w.isEmpty())
                 {
-                    const auto base = e.kind == Kind::Midi ? kindColour (Kind::Midi) : col::gold;
+                    const auto base = e.kind == Kind::Midi ? kindColour (Kind::Midi) : col::wave;
                     g.setColour (sel ? col::selText.withAlpha (0.85f) : base.withAlpha (0.8f));
                     const float bw = w.getWidth() / (float) pk.size();
                     for (size_t i = 0; i < pk.size(); ++i)

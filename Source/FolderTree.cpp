@@ -1,4 +1,5 @@
 #include "FolderTree.h"
+#include "ShellIcons.h"
 
 namespace kp
 {
@@ -68,6 +69,17 @@ public:
             g.setColour (col::gold);
             g.setFont (FontOptions (owner.fontSize + 0.5f));
             g.drawText (tr ("★"), icon.toNearestInt().expanded (2), Justification::centred, false);
+            g.setColour (isSelected() ? col::selText : col::text);
+            g.setFont (FontOptions (owner.fontSize));
+            g.drawText (name, tx, 0, w - tx - 2, h, Justification::centredLeft, true);
+            return;
+        }
+        const bool isDrive = getParentItem() != nullptr && getParentItem()->getParentItem() == nullptr && ! isSpecial;
+        if (const auto si = shellicons::enabled ? shellicons::get (isDrive ? file : File(), name, true) : Image(); si.isValid())
+        {
+            // ikony z Windows ako v zozname: zlte priecinky, disky so svojou ikonou
+            const float s = 16.0f * k;
+            g.drawImage (si, Rectangle<float> (3.0f, (float) h * 0.5f - s * 0.5f, s, s), RectanglePlacement::centred);
             g.setColour (isSelected() ? col::selText : col::text);
             g.setFont (FontOptions (owner.fontSize));
             g.drawText (name, tx, 0, w - tx - 2, h, Justification::centredLeft, true);

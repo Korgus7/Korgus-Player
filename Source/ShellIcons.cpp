@@ -67,9 +67,10 @@ Image get (const File& f, const String& name, bool dir)
 {
     const String ext = dir ? String() : name.fromLastOccurrenceOf (".", false, false).toLowerCase();
     // programy, odkazy a ikony maju kazdy vlastnu ikonu – podla celej cesty
-    const bool own = ! dir && (ext == "exe" || ext == "lnk" || ext == "ico" || ext == "url" || ext == "cur" || ext == "msc")
-                     && f.existsAsFile();
-    const String key = dir ? String ("<dir>") : own ? f.getFullPathName().toLowerCase() : "." + ext;
+    const bool drive = dir && f != File() && f.getParentDirectory() == f;   // disk C:\ ma vlastnu ikonu
+    const bool own = (drive || (! dir && (ext == "exe" || ext == "lnk" || ext == "ico" || ext == "url" || ext == "cur" || ext == "msc")
+                     && f.existsAsFile()));
+    const String key = own ? f.getFullPathName().toLowerCase() : dir ? String ("<dir>") : "." + ext;
     auto& c = cache();
     if (auto it = c.find (key); it != c.end()) return it->second;
     if (c.size() > 3000) c.clear();

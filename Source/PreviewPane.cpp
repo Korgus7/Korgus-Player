@@ -732,7 +732,7 @@ void PreviewPane::paintDetail (Graphics& g, Rectangle<int> inner, int split)
                 const float x = (float) fracToX ((s0 + i) / len), y = mid - detail.samples[(size_t) (c * n + i)] * amp;
                 if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
             }
-            g.setColour (col::gold);
+            g.setColour (col::wave);
             g.strokePath (p, PathStrokeType (1.5f));
             g.setColour (col::textDim.withAlpha (0.4f));
             g.fillRect ((float) inner.getX(), mid, (float) inner.getWidth(), 1.0f);
@@ -740,7 +740,7 @@ void PreviewPane::paintDetail (Graphics& g, Rectangle<int> inner, int split)
             if ((float) inner.getWidth() / (float) n > 6.0f)
                 for (int i = 0; i < n; ++i)
                 {
-                    g.setColour (col::gold);
+                    g.setColour (col::wave);
                     g.fillEllipse (Rectangle<float> (4, 4).withCentre ({ (float) fracToX ((s0 + i) / len), mid - detail.samples[(size_t) (c * n + i)] * amp }));
                 }
         }
@@ -749,7 +749,7 @@ void PreviewPane::paintDetail (Graphics& g, Rectangle<int> inner, int split)
             for (int x = 0; x < detail.w; ++x)
             {
                 const float lo = detail.mn[(size_t) (c * detail.w + x)], hi = detail.mx[(size_t) (c * detail.w + x)];
-                g.setColour (inner.getX() + x < split ? col::gold : col::textDim);
+                g.setColour (inner.getX() + x < split ? col::wave : col::textDim);
                 g.fillRect ((float) (inner.getX() + x), mid - hi * amp, 1.0f, jmax (1.0f, (hi - lo) * amp));
             }
         }
@@ -889,7 +889,7 @@ void PreviewPane::paint (Graphics& g)
                     {
                         Graphics::ScopedSaveState s2 (g);
                         g.reduceClipRegion (inner.withRight (split));
-                        g.setColour (col::gold);
+                        g.setColour (col::wave);
                         wave.drawChannels (g, inner, viewA * len, viewB * len, 1.0f);
                     }
                     {

@@ -1236,7 +1236,7 @@ void MainComponent::showSettingsMenu()
         else if (r == 7) sp->checkForUpdates (true);
         else if (r == 8) s.setValue ("autoUpdate", ! s.getBoolValue ("autoUpdate", true));
         else if (r == 11) sp->audioSettingsDialog();
-        else if (r == 13) { shellicons::enabled = ! shellicons::enabled; s.setValue ("winIcons", shellicons::enabled); sp->repaint(); sp->grid.repaint(); sp->grid2.repaint(); }
+        else if (r == 13) { shellicons::enabled = ! shellicons::enabled; s.setValue ("winIcons", shellicons::enabled); sp->repaint(); sp->grid.repaint(); sp->grid2.repaint(); sp->tree.repaint(); }
         else if (r == 12) sp->importDialog();
         else if (r == 10)
         {
