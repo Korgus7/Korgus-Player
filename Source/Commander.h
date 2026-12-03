@@ -481,4 +481,8 @@ private:
     std::function<void (FtpJob&)> ftpDone;
     void startFtpJob (std::shared_ptr<FtpSession> s, FtpJob::Kind k, std::vector<FtpJob::Item> items, bool move, std::function<void (FtpJob&)> done);
 };
+
+// ikony diskov z listy Commandera (aj pre Prehľad diskov)
+void kcDrawDriveIcon (Graphics& g, Rectangle<float> r, Colour c);
+void kcDrawUsbIcon (Graphics& g, Rectangle<float> r, Colour c);
 }

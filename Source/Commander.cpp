@@ -100,6 +100,9 @@ namespace
     }
 }
 
+void kcDrawDriveIcon (Graphics& g, Rectangle<float> r, Colour c) { drawDriveIcon (g, r, c); }
+void kcDrawUsbIcon (Graphics& g, Rectangle<float> r, Colour c) { drawUsbIcon (g, r, c); }
+
 // ================================================================ CmdPanel
 
 CmdPanel::CmdPanel (Commander& o) : owner (o)

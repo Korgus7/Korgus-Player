@@ -100,65 +100,110 @@ namespace
         }
     }
 
-    // prehľad diskov: obsadenie každého disku
+    // prehľad diskov: jeden riadok na disk – ikona, názov, čiara obsadenia (% v nej), veľkosť; okno s tieňom
     class DriveWindow : public Component
     {
     public:
-        DriveWindow()
+        static constexpr int M = 16;          // okraj na tieň
+        static constexpr int rowH = 34, headH = 50;
+        explicit DriveWindow (std::function<bool (const File&)> usb) : isUsb (std::move (usb))
         {
+            setOpaque (false);
             setWantsKeyboardFocus (true);
             Array<File> roots;
             File::findFileSystemRoots (roots);
             for (auto& r : roots)
                 if (r.isDirectory()) drives.push_back ({ r, r.getVolumeLabel(), r.getBytesFreeOnVolume(), r.getVolumeTotalSize() });
-            closeB.setButtonText (tr ("Zavrieť"));
-            closeB.onClick = [this] { if (onClose) onClose(); };
-            addAndMakeVisible (closeB);
         }
         std::function<void()> onClose;
         std::function<void (const File&)> onPick;
         void paint (Graphics& g) override
         {
-            g.fillAll (col::panel);
+            const auto card = cardRect().toFloat();
+            DropShadow (Colours::black.withAlpha (col::light ? 0.22f : 0.5f), 14, { 0, 4 }).drawForRectangle (g, cardRect());
+            g.setColour (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
+            g.fillRect (card);
             g.setColour (col::line);
-            g.drawRect (getLocalBounds(), 1);
+            g.drawRect (card, 1.0f);
             g.setColour (col::text);
-            g.setFont (FontOptions (15.0f, Font::bold));
-            g.drawText (tr ("Prehľad diskov"), getLocalBounds().removeFromTop (38).reduced (14, 0), Justification::centredLeft, true);
+            g.setFont (FontOptions (15.0f));
+            g.drawText (tr ("Prehľad diskov"), cardRect().removeFromTop (headH).withTrimmedLeft (16).withTrimmedTop (4), Justification::centredLeft, true);
+            // krížik
+            {
+                auto x = closeRect().toFloat();
+                if (closeHover) { g.setColour (col::panelHi); g.fillRoundedRectangle (x, 3.0f); }
+                g.setColour (col::text.withAlpha (0.8f));
+                auto c = x.withSizeKeepingCentre (10.0f, 10.0f);
+                g.drawLine ({ c.getTopLeft(), c.getBottomRight() }, 1.3f);
+                g.drawLine ({ c.getBottomLeft(), c.getTopRight() }, 1.3f);
+            }
+            const auto iconCol = col::light ? Colour (0xff4f5a68) : Colour (0xffc3cad4);
             for (size_t i = 0; i < drives.size(); ++i)
             {
                 const auto& d = drives[i];
                 auto r = rowRect ((int) i);
-                if ((int) i == hover) { g.setColour (col::panelHi); g.fillRoundedRectangle (r.toFloat(), 3.0f); }
-                auto inner = r.reduced (10, 6);
+                if ((int) i == hover) { g.setColour (col::panelHi.withAlpha (0.7f)); g.fillRoundedRectangle (r.toFloat().expanded (4.0f, 0.0f), 3.0f); }
+                else if (i > 0) { g.setColour (col::line.withAlpha (0.45f)); g.fillRect ((float) r.getX(), (float) r.getY(), (float) r.getWidth(), 1.0f); }
+                auto ic = r.toFloat().withWidth (24.0f);
+                if (isUsb != nullptr && isUsb (d.root)) kcDrawUsbIcon (g, ic.withSizeKeepingCentre (21.0f, 14.0f), iconCol);
+                else kcDrawDriveIcon (g, ic, iconCol);
                 g.setColour (col::text);
-                g.setFont (FontOptions (14.0f, Font::bold));
-                g.drawText (d.root.getFullPathName().trimCharactersAtEnd ("\\/") + "  " + d.label, inner.removeFromTop (18), Justification::centredLeft, true);
-                const double used = d.total > 0 ? 1.0 - (double) d.free / (double) d.total : 0.0;
-                auto bar = inner.removeFromTop (14).toFloat();
-                g.setColour (col::docBg);
-                g.fillRoundedRectangle (bar, 3.0f);
-                g.setColour (used > 0.9 ? Colour (0xffc05050) : col::accentHi);
-                g.fillRoundedRectangle (bar.withWidth ((float) (bar.getWidth() * used)), 3.0f);
-                g.setColour (col::text);
+                g.setFont (FontOptions (13.5f));
+                const auto name = d.root.getFullPathName().trimCharactersAtEnd ("\\/") + (d.label.isNotEmpty() ? "  " + d.label : String());
+                g.drawText (name, r.withTrimmedLeft (32).withWidth (130), Justification::centredLeft, true);
+
+                const double used = d.total > 0 ? jlimit (0.0, 1.0, 1.0 - (double) d.free / (double) d.total) : 0.0;
+                auto bar = Rectangle<float> ((float) r.getX() + 164.0f, (float) r.getCentreY() - 7.0f, (float) r.getWidth() - 164.0f - 236.0f, 14.0f);
+                g.setColour (col::light ? Colour (0xffe4e9f0) : col::docBg);
+                g.fillRoundedRectangle (bar, 1.0f);
+                g.setColour (Colours::black.withAlpha (col::light ? 0.10f : 0.25f));     // vtlačená dráha
+                g.fillRect (bar.withHeight (1.5f).reduced (1.0f, 0.0f));
+                auto fillR = bar.withWidth ((float) (bar.getWidth() * used));
+                if (fillR.getWidth() >= 2.0f)
+                {
+                    DropShadow (Colours::black.withAlpha (0.25f), 3, { 0, 1 }).drawForRectangle (g, fillR.toNearestInt());
+                    const bool full = used > 0.9;
+                    const Colour c1 = full ? Colour (0xffd27a72) : Colour (0xff86a9d8), c2 = full ? Colour (0xffb0524b) : Colour (0xff5b82bb);
+                    g.setGradientFill (ColourGradient (c1, 0.0f, fillR.getY(), c2, 0.0f, fillR.getBottom(), false));
+                    g.fillRoundedRectangle (fillR, 1.0f);
+                }
+                const String pct = String (roundToInt (used * 100)) + " %";
+                g.setFont (FontOptions (11.5f));
+                if (fillR.getWidth() >= 44.0f) { g.setColour (Colours::white); g.drawText (pct, bar.withTrimmedLeft (6.0f), Justification::centredLeft, false); }
+                else { g.setColour (col::text); g.drawText (pct, bar.withTrimmedLeft (fillR.getWidth() + 6.0f), Justification::centredLeft, false); }
+
+                g.setColour (col::text.withAlpha (0.85f));
                 g.setFont (FontOptions (12.5f));
-                g.drawText (sizeText (d.free) + tr (" voľných z ") + sizeText (d.total) + "  (" + String (roundToInt (used * 100)) + tr (" % obsadené)"),
-                            inner, Justification::centredLeft, true);
+                g.drawText (sizeText (d.free) + tr (" voľných z ") + sizeText (d.total), r.withTrimmedLeft (r.getWidth() - 220), Justification::centredRight, true);
             }
         }
-        void resized() override { closeB.setBounds (getLocalBounds().reduced (14).removeFromBottom (30).removeFromRight (120)); }
-        void mouseMove (const MouseEvent& e) override { int h = rowAt (e.getPosition()); if (h != hover) { hover = h; repaint(); } }
-        void mouseExit (const MouseEvent&) override { hover = -1; repaint(); }
-        void mouseUp (const MouseEvent& e) override { const int r = rowAt (e.getPosition()); if (r >= 0 && onPick) onPick (drives[(size_t) r].root); }
+        void mouseMove (const MouseEvent& e) override
+        {
+            const int h = rowAt (e.getPosition());
+            const bool ch = closeRect().contains (e.getPosition());
+            if (h != hover || ch != closeHover) { hover = h; closeHover = ch; repaint(); }
+        }
+        void mouseExit (const MouseEvent&) override { hover = -1; closeHover = false; repaint(); }
+        void mouseUp (const MouseEvent& e) override
+        {
+            if (closeRect().contains (e.getPosition())) { if (onClose) onClose(); return; }
+            const int r = rowAt (e.getPosition());
+            if (r >= 0 && onPick) onPick (drives[(size_t) r].root);
+            else if (! cardRect().contains (e.getPosition()) && onClose) onClose();
+        }
         bool keyPressed (const KeyPress& k) override { if (k.isKeyCode (KeyPress::escapeKey)) { if (onClose) onClose(); return true; } return false; }
-        int preferredHeight() const { return 38 + (int) drives.size() * 58 + 60; }
+        int preferredWidth() const  { return 700 + 2 * M; }
+        int preferredHeight() const { return headH + (int) drives.size() * rowH + 14 + 2 * M; }
 
     private:
         struct D { File root; String label; int64 free, total; };
         std::vector<D> drives;
-        TextButton closeB;
+        std::function<bool (const File&)> isUsb;
         int hover = -1;
-        Rectangle<int> rowRect (int i) const { return { 14, 40 + i * 58, getWidth() - 28, 54 }; }
+        bool closeHover = false;
+        Rectangle<int> cardRect() const  { return getLocalBounds().reduced (M); }
+        Rectangle<int> closeRect() const { auto c = cardRect(); return { c.getRight() - 40, c.getY() + 10, 30, 30 }; }
+        Rectangle<int> rowRect (int i) const { auto c = cardRect(); return { c.getX() + 18, c.getY() + headH + i * rowH, c.getWidth() - 36, rowH }; }
         int rowAt (Point<int> p) const { for (int i = 0; i < (int) drives.size(); ++i) if (rowRect (i).contains (p)) return i; return -1; }
     };
 
@@ -1027,11 +1072,11 @@ void Commander::closeOverlay()
 void Commander::driveOverview()
 {
     if (listWin != nullptr) return;
-    auto w = std::make_unique<DriveWindow>();
     Component::SafePointer<Commander> sp (this);
+    auto w = std::make_unique<DriveWindow> ([sp] (const File& d) { return sp != nullptr && sp->left.isUsb (d); });
     w->onClose = [sp] { if (sp != nullptr) sp->closeOverlay(); };
     w->onPick = [sp] (const File& d) { if (sp == nullptr) return; sp->closeOverlay(); sp->act->setFolder (d); };
-    w->getProperties().set ("kcW", 620);
+    w->getProperties().set ("kcW", w->preferredWidth());
     w->getProperties().set ("kcH", w->preferredHeight());
     listWin = std::move (w);
     addAndMakeVisible (*listWin);
