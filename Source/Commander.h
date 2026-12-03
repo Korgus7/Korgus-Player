@@ -22,21 +22,24 @@ public:
 
     void paint (Graphics& g) override
     {
-        // na modrej liste: zvolena cast vyrazne modra (#2f80ff) s bielym textom, druha len s bielym rámikom
+        // na modrej liste: biely text, zvolena cast svetlejsia
         auto r = getLocalBounds().toFloat().reduced (0.5f);
+        g.setColour (col::onBar (0.08f));
+        g.fillRoundedRectangle (r, 3.0f);
         auto half = [&] (bool right) { return right ? r.withTrimmedLeft (r.getWidth() * splitAt()) : r.withWidth (r.getWidth() * splitAt()); };
+        g.setColour (col::onBar (hover >= 0 && (hover == 1) != kc ? 0.30f : 0.24f));
+        g.fillRoundedRectangle (half (kc), 3.0f);
         if (hover >= 0 && (hover == 1) != kc)
         {
-            g.setColour (col::onBar (0.16f));
+            g.setColour (col::onBar (0.14f));
             g.fillRoundedRectangle (half (hover == 1), 3.0f);
         }
-        g.setColour (col::onBar (0.55f));
+        g.setColour (col::onBar (0.28f));
         g.drawRoundedRectangle (r, 3.0f, 1.0f);
-        g.setColour (Colour (0xff2f80ff));
-        g.fillRoundedRectangle (half (kc), 3.0f);
         g.setFont (FontOptions (13.5f));
-        g.setColour (Colours::white);
+        g.setColour (col::onBar (kc ? 0.75f : 1.0f));
         g.drawText ("Player", half (false), Justification::centred, false);
+        g.setColour (col::onBar (kc ? 1.0f : 0.75f));
         g.drawText ("Commander", half (true), Justification::centred, false);
     }
     void mouseMove (const MouseEvent& e) override { setHover (sideAt (e.x)); }
