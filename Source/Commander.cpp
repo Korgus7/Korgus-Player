@@ -1316,9 +1316,9 @@ void CmdPanel::paint (Graphics& g)
 
     // hlavička stĺpcov
     auto ha = headArea();
-    g.setColour (col::panel);
+    g.setColour (col::bg);   // svetla hlavicka ako v Playeri
     g.fillRect (ha);
-    g.setColour (col::line);
+    g.setColour (col::text.withAlpha (0.22f));
     g.fillRect (ha.removeFromBottom (1));
     {
         Rectangle<int> n, x, s, d;

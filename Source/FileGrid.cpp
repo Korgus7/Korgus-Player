@@ -910,8 +910,9 @@ void FileGrid::paintRow (Graphics& g, int index, Rectangle<int> r)
 
 void FileGrid::Header::paint (Graphics& g)
 {
-    g.fillAll (col::panel);
-    g.setColour (col::line);
+    // hlavicka svetla s vyraznejsou ciarou dole, aby nesplyvala s oznacenym riadkom
+    g.fillAll (col::bg);
+    g.setColour (col::text.withAlpha (0.22f));
     g.fillRect (0, getHeight() - 1, getWidth(), 1);
     const auto c = owner.listColumns (getLocalBounds().withWidth (owner.viewport.getMaximumVisibleWidth()));
 
