@@ -110,6 +110,7 @@ MainComponent::MainComponent (const String& commandLine)
     kcNetButton.setText (tr ("Sieť")); kcWifiButton.setText (tr ("Mobil")); kcDiskButton.setText (tr ("Disky")); kcSwapButton.setText (tr ("Vymeniť"));   // vacsie ikony s popisom
     kcCmdButton.setText ("CMD"); kcShellButton.setText ("Shell");
     for (auto* b : std::initializer_list<IconButton*> { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setMaxIcon (22.0f);
+    for (auto* b : std::initializer_list<IconButton*> { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->activeFill = true;
     for (auto* b : std::initializer_list<IconButton*> { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton })
     {
         b->background = true;

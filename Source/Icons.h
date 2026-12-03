@@ -230,7 +230,7 @@ public:
     void paintButton (Graphics& g, bool over, bool down) override
     {
         auto r = getLocalBounds().toFloat();
-        if (onBar && active)   // zapnuté na modrej lište: bledomodré tlačidlo, biely text
+        if (onBar && active && activeFill)   // zapnuté tlačidlo v lište Commandera: modré (#2f80ff), biely text
         {
             g.setColour (Colour (0xff2f80ff).brighter (down ? 0.0f : (over ? 0.12f : 0.0f)));
             g.fillRoundedRectangle (r, radius);
@@ -243,7 +243,7 @@ public:
         }
         const float s = jmin (r.getHeight() - 10.0f, maxIcon);
         auto iconArea = text.isEmpty() ? r.withSizeKeepingCentre (s, s) : Rectangle<float> (r.getX() + 7, r.getCentreY() - s / 2, s, s);
-        if (onBar) g.setColour (! isEnabled() ? col::onBar (0.35f) : (active ? Colours::white : Colours::white.withAlpha (0.95f)));
+        if (onBar) g.setColour (! isEnabled() ? col::onBar (0.35f) : (active ? (activeFill ? Colours::white : Colour (0xff9cc4f2)) : Colours::white.withAlpha (0.95f)));
         else g.setColour (! isEnabled() ? col::textDim.withAlpha (0.4f) : (active ? col::gold : col::text));
         g.fillPath (makeIcon (icon, iconArea));
         if (text.isNotEmpty())
@@ -255,6 +255,7 @@ public:
 
     bool background = false;
     bool onBar = false;   // tlacidlo v hornej (modrej) liste
+    bool activeFill = false;   // zapnute = cele tlacidlo modre (lista Commandera)
 
 private:
     float maxIcon = 18.0f;
