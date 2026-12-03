@@ -403,6 +403,7 @@ void Commander::dialogMulti (const String& title, const String& text, const Stri
 {
     if (dialogWin != nullptr) return;
     dialogWin = std::make_unique<AlertWindow> (title, text, MessageBoxIconType::NoIcon, this);
+    styleDialog();
     for (int i = 0; i < labels.size(); ++i) dialogWin->addTextEditor ("e" + String (i), values[i], labels[i]);
     for (int i = 0; i < buttons.size(); ++i)
     {
@@ -416,6 +417,7 @@ void Commander::dialogMulti (const String& title, const String& text, const Stri
     for (int i = 0; i < labels.size(); ++i)
         if (auto* ed = dialogWin->getTextEditor ("e" + String (i))) ed->setSize (dialogWin->getWidth() - 50, ed->getHeight());
     dialogWin->setCentrePosition (getLocalBounds().getCentre());
+    shadowDialog();
     const int n = labels.size();
     Component::SafePointer<Commander> sp (this);
     dialogWin->enterModalState (true, ModalCallbackFunction::create ([sp, done, n] (int result)
@@ -423,9 +425,7 @@ void Commander::dialogMulti (const String& title, const String& text, const Stri
         if (sp == nullptr || sp->dialogWin == nullptr) return;
         StringArray v;
         for (int i = 0; i < n; ++i) v.add (sp->dialogWin->getTextEditorContents ("e" + String (i)));
-        auto* w = sp->dialogWin.release();
-        w->setVisible (false);
-        MessageManager::callAsync ([w] { delete w; });
+        sp->closeDialogWin();
         sp->act->grabKeyboardFocus();
         if (done) done (result, v);
     }));

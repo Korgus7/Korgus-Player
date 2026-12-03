@@ -16,12 +16,15 @@ File Transfer::rootOf (File f)
     return f;
 }
 
-static int64 sizeOf (const File& f)
+static int64 sizeOf (const File& f, int& files)
 {
-    if (! f.isDirectory()) return f.getSize();
+    if (! f.isDirectory()) { ++files; return f.getSize(); }
     int64 s = 0;
     for (const auto& e : RangedDirectoryIterator (f, true, "*", File::findFiles | File::ignoreHiddenFiles))
+    {
         s += e.getFileSize();
+        ++files;
+    }
     return s;
 }
 
@@ -53,6 +56,7 @@ bool Transfer::copyFile (const File& from, const File& to)
         else
         {
             to.setLastModificationTime (from.getLastModificationTime());
+            ++filesDone;
             return true;
         }
     }
@@ -75,8 +79,10 @@ bool Transfer::copyTree (const File& from, const File& to)
 void Transfer::run()
 {
     int64 t = 0;
-    for (auto& i : items) t += sizeOf (i.from);
+    int files = 0;
+    for (auto& i : items) t += sizeOf (i.from, files);
     total = jmax ((int64) 1, t);
+    fileCount = files;
     for (size_t k = 0; k < items.size() && ! cancelled; ++k)
     {
         current = (int) k;
@@ -89,7 +95,7 @@ void Transfer::run()
         }
         else
         {
-            if (it.to.isDirectory()) it.to.deleteRecursively();   // nedokončený priečinok
+            // ako v TC: už celé skopírované súbory ostávajú v cieli, zmaže sa len rozrobený súbor (v copyFile)
             if (! cancelled && error.isEmpty()) error = tr ("Nepodarilo sa skopírovať ") + it.from.getFileName();
         }
     }

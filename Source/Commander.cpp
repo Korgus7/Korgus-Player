@@ -100,6 +100,75 @@ namespace
     }
 }
 
+namespace
+{
+    // vzhľad dialógov Commandera ako v TC: bledé pozadie, bežné (nie tučné) písmo, biele tlačidlá s tenkým rámikom
+    struct KcDialogLook : public LookAndFeel_V4
+    {
+        void refresh()
+        {
+            setColourScheme ({ col::bg, col::panel, col::panel, col::line, col::text, col::accent, col::selText, col::accentHi, col::text });
+            setColour (AlertWindow::backgroundColourId, col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
+            setColour (AlertWindow::textColourId, col::text);
+            setColour (AlertWindow::outlineColourId, col::line);
+            setColour (TextEditor::backgroundColourId, col::light ? Colours::white : col::docBg);
+            setColour (TextEditor::outlineColourId, col::line);
+            setColour (TextEditor::focusedOutlineColourId, col::light ? Colour (0xff6d93c9) : Colour (0xff6d93c9));
+            setColour (TextEditor::textColourId, col::text);
+            setColour (TextEditor::highlightColourId, col::accent);
+            setColour (TextButton::buttonColourId, col::panelHi);
+            setColour (TextButton::textColourOffId, col::text);
+            setColour (ToggleButton::textColourId, col::text);
+            setColour (ToggleButton::tickColourId, col::text);
+        }
+        Font getAlertWindowTitleFont() override   { return FontOptions (14.0f); }
+        Font getAlertWindowMessageFont() override { return FontOptions (12.5f); }
+        Font getAlertWindowFont() override        { return FontOptions (12.5f); }
+        int getAlertWindowButtonHeight() override { return 25; }
+        Font getTextButtonFont (TextButton&, int) override { return FontOptions (12.5f); }
+        Array<int> getWidthsForTextButtons (AlertWindow&, const Array<TextButton*>& buttons) override
+        {
+            Array<int> w;
+            for (auto* b : buttons) w.add (jmax (90, GlyphArrangement::getStringWidthInt (FontOptions (12.5f), b->getButtonText()) + 28));
+            return w;
+        }
+        void drawAlertBox (Graphics& g, AlertWindow& alert, const Rectangle<int>& textArea, TextLayout& textLayout) override
+        {
+            g.fillAll (alert.findColour (AlertWindow::backgroundColourId));
+            g.setColour (alert.findColour (AlertWindow::outlineColourId));
+            g.drawRect (alert.getLocalBounds(), 1);
+            textLayout.draw (g, textArea.toFloat());
+        }
+        void drawButtonBackground (Graphics& g, Button& b, const Colour& bg, bool over, bool down) override
+        {
+            auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+            const bool def = bg == col::accentHi;   // zvýraznené tlačidlo (Enter)
+            g.setColour (down ? col::accent : (over ? col::accent.withAlpha (0.45f) : (col::light ? Colours::white : col::docBg)));
+            g.fillRoundedRectangle (r, 3.0f);
+            g.setColour (def ? (col::light ? Colour (0xff2f5384) : Colour (0xff6d93c9)) : col::line);
+            g.drawRoundedRectangle (r, 3.0f, def ? 1.4f : 1.0f);
+        }
+        void drawButtonText (Graphics& g, TextButton& b, bool, bool) override
+        {
+            g.setColour (b.isEnabled() ? col::text : col::textDim);
+            g.setFont (FontOptions (12.5f));
+            g.drawText (b.getButtonText(), b.getLocalBounds(), Justification::centred, true);
+        }
+        // menu (výbery v dialógu) ako vo zvyšku programu
+        Font getPopupMenuFont() override { return getDefaultLookAndFeel().getPopupMenuFont(); }
+        void drawPopupMenuBackground (Graphics& g, int w, int h) override { getDefaultLookAndFeel().drawPopupMenuBackground (g, w, h); }
+        void getIdealPopupMenuItemSize (const String& t, bool sep, int sh, int& w, int& h) override { getDefaultLookAndFeel().getIdealPopupMenuItemSize (t, sep, sh, w, h); }
+        void drawPopupMenuItem (Graphics& g, const Rectangle<int>& area, bool isSeparator, bool isActive, bool isHighlighted, bool isTicked,
+                                bool hasSubMenu, const String& text, const String& shortcutKeyText, const Drawable* icon, const Colour* textColour) override
+        {
+            getDefaultLookAndFeel().drawPopupMenuItem (g, area, isSeparator, isActive, isHighlighted, isTicked, hasSubMenu, text, shortcutKeyText, icon, textColour);
+        }
+    };
+
+    KcDialogLook& dialogLook() { static KcDialogLook l; return l; }
+    DropShadow kcShadow() { return DropShadow (Colours::black.withAlpha (col::light ? 0.22f : 0.5f), 14, { 0, 4 }); }
+}
+
 void kcDrawDriveIcon (Graphics& g, Rectangle<float> r, Colour c) { drawDriveIcon (g, r, c); }
 void kcDrawUsbIcon (Graphics& g, Rectangle<float> r, Colour c) { drawUsbIcon (g, r, c); }
 
@@ -2425,6 +2494,7 @@ void Commander::dialog (const String& title, const String& text, const String* e
 {
     if (dialogWin != nullptr) return;
     dialogWin = std::make_unique<AlertWindow> (title, text, MessageBoxIconType::NoIcon, this);
+    styleDialog();
     if (edit != nullptr) dialogWin->addTextEditor ("t", *edit, {});
     if (setup) setup (*dialogWin);   // ďalšie prvky (výbery, políčka)
     for (int i = 0; i < buttons.size(); ++i)
@@ -2448,6 +2518,7 @@ void Commander::dialog (const String& title, const String& text, const String* e
         ed->selectAll();
     }
     dialogWin->setCentrePosition (getLocalBounds().getCentre());
+    shadowDialog();
 
     Component::SafePointer<Commander> sp (this);
     dialogWin->enterModalState (true, ModalCallbackFunction::create ([sp, done, doneW] (int result)
@@ -2456,13 +2527,34 @@ void Commander::dialog (const String& title, const String& text, const String* e
         String t;
         if (auto* ed = sp->dialogWin->getTextEditor ("t")) t = ed->getText();
         if (doneW) doneW (result, *sp->dialogWin);
-        auto* w = sp->dialogWin.release();
-        w->setVisible (false);
-        MessageManager::callAsync ([w] { delete w; });
+        sp->closeDialogWin();
         sp->act->grabKeyboardFocus();
         if (done) done (result, t);
     }));
     highlightButton (0, edit == nullptr);
+}
+
+void Commander::styleDialog()
+{
+    if (dialogWin == nullptr) return;
+    dialogLook().refresh();
+    dialogWin->setLookAndFeel (&dialogLook());
+}
+
+void Commander::shadowDialog()
+{
+    if (dialogWin == nullptr) return;
+    dialogShadow = std::make_unique<DropShadower> (kcShadow());
+    dialogShadow->setOwner (dialogWin.get());
+}
+
+void Commander::closeDialogWin()
+{
+    dialogShadow.reset();
+    if (dialogWin == nullptr) return;
+    auto* w = dialogWin.release();
+    w->setVisible (false);
+    MessageManager::callAsync ([w] { w->setLookAndFeel (nullptr); delete w; });
 }
 
 void Commander::highlightButton (int index, bool focus)
@@ -2622,7 +2714,7 @@ void Commander::runCopyMove (Array<File> files, File srcDir, File target, bool m
             if (move) sp->finishMove (merged, srcPanel);
             else { sp->left.reload(); sp->right.reload(); if (srcPanel != nullptr) srcPanel->clearMarks(); }
             String m = t.wasCancelled() ? tr ("Zrušené · hotové: ") : (move ? tr ("Presunuté: ") : tr ("Skopírované: "));
-            m << String ((int) t.completed.size()) << tr (" → ") << target.getFullPathName();
+            m << String (t.filesCopied()) << tr (" → ") << target.getFullPathName();
             if (t.error.isNotEmpty()) m << String::fromUTF8 (" \xc2\xb7 ") << t.error;
             sp->message (m, t.error.isNotEmpty());
         });
@@ -2654,11 +2746,14 @@ namespace
 {
     struct CopyBox : Component
     {
+        static constexpr int M = 16;   // okraj na tieň
         Transfer* t = nullptr; FtpJob* fj = nullptr; std::function<void()> onBackground;
-        TextButton bgB { tr ("Na pozadí") }, pauseB { tr ("Pauza") }, cancelB { tr ("Zrušiť") };
+        TcButton bgB, pauseB, cancelB { true };
         String from, to, info; double totalP = 0, fileP = 0;
         CopyBox (Transfer* tr_, FtpJob* fj_) : t (tr_), fj (fj_)
         {
+            setOpaque (false);
+            bgB.setButtonText (tr ("Na pozadí")); pauseB.setButtonText (tr ("Pauza")); cancelB.setButtonText (tr ("Zrušiť"));
             for (auto* b : { &bgB, &pauseB, &cancelB }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (*b); }
             pauseB.setVisible (t != nullptr);   // FTP sa pozastaviť nedá
             bgB.onClick = [this] { if (onBackground) onBackground(); };
@@ -2672,40 +2767,46 @@ namespace
             return fj->kind() == FtpJob::Kind::Upload ? (fj->isMove() ? tr ("Presúvanie na server") : tr ("Nahrávanie na server"))
                                                       : (fj->isMove() ? tr ("Presúvanie zo servera") : tr ("Sťahovanie zo servera"));
         }
+        juce::Rectangle<int> card() const { return getLocalBounds().reduced (M); }
         void paint (Graphics& g) override
         {
-            auto r = getLocalBounds().toFloat();
-            g.setColour (col::panel); g.fillRoundedRectangle (r, 4.0f);
-            g.setColour (col::line); g.drawRoundedRectangle (r.reduced (0.5f), 4.0f, 1.0f);
-            auto a = getLocalBounds().reduced (16, 12);
-            g.setColour (col::text); g.setFont (FontOptions (14.0f));
+            kcShadow().drawForRectangle (g, card());
+            g.setColour (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35)); g.fillRect (card());
+            g.setColour (col::line); g.drawRect (card(), 1);
+            auto a = card().reduced (14, 10);
+            g.setColour (col::text); g.setFont (FontOptions (13.5f));
             g.drawText (title(), a.removeFromTop (22), Justification::centredLeft);
-            g.setFont (FontOptions (12.5f)); g.setColour (col::textDim);
-            g.drawText (tr ("Z: ") + from, a.removeFromTop (18), Justification::centredLeft, true);
-            g.drawText (tr ("Do: ") + to, a.removeFromTop (18), Justification::centredLeft, true);
+            g.setFont (FontOptions (12.0f)); g.setColour (col::text.withAlpha (0.85f));
+            g.drawText (tr ("Z: ") + from, a.removeFromTop (17), Justification::centredLeft, true);
+            g.drawText (tr ("Do: ") + to, a.removeFromTop (17), Justification::centredLeft, true);
             a.removeFromTop (6);
-            auto bar = [&g] (Rectangle<int> b, double p)
+            // ploché čiary ako v Prehľade diskov
+            auto bar = [&g] (juce::Rectangle<int> b, double p)
             {
-                g.setColour (col::bg); g.fillRoundedRectangle (b.toFloat(), 3.0f);
-                g.setColour (col::accentHi); g.fillRoundedRectangle (b.withWidth (roundToInt (b.getWidth() * jlimit (0.0, 1.0, p))).toFloat(), 3.0f);
-                g.setColour (col::text); g.setFont (FontOptions (12.0f));
-                g.drawText (String (roundToInt (p * 100.0)) + " %", b, Justification::centred);
+                p = jlimit (0.0, 1.0, p);
+                g.setColour (col::light ? Colour (0xffe4e9f0) : col::docBg); g.fillRoundedRectangle (b.toFloat(), 1.0f);
+                auto f = b.withWidth (roundToInt (b.getWidth() * p)).toFloat();
+                g.setColour (Colour (0xff7096c9)); g.fillRoundedRectangle (f, 1.0f);
+                const String pct = String (roundToInt (p * 100.0)) + " %";
+                g.setFont (FontOptions (11.5f));
+                if (f.getWidth() >= 44.0f) { g.setColour (Colours::white); g.drawText (pct, b.toFloat().withTrimmedLeft (6.0f), Justification::centredLeft, false); }
+                else { g.setColour (col::text); g.drawText (pct, b.toFloat().withTrimmedLeft (f.getWidth() + 6.0f), Justification::centredLeft, false); }
             };
-            g.setColour (col::textDim); g.setFont (FontOptions (12.0f));
+            g.setColour (col::text); g.setFont (FontOptions (12.0f));
             g.drawText (tr ("Súbor"), a.removeFromTop (16), Justification::centredLeft);
-            bar (a.removeFromTop (16), fileP); a.removeFromTop (8);
-            g.setColour (col::textDim); g.setFont (FontOptions (12.0f));
+            bar (a.removeFromTop (14), fileP); a.removeFromTop (8);
+            g.setColour (col::text); g.setFont (FontOptions (12.0f));
             g.drawText (tr ("Celkom"), a.removeFromTop (16), Justification::centredLeft);
-            bar (a.removeFromTop (16), totalP); a.removeFromTop (6);
-            g.setColour (col::textDim); g.setFont (FontOptions (12.5f));
+            bar (a.removeFromTop (14), totalP); a.removeFromTop (6);
+            g.setColour (col::text.withAlpha (0.85f)); g.setFont (FontOptions (12.0f));
             g.drawText (info, a.removeFromTop (18), Justification::centredLeft, true);
         }
         void resized() override
         {
-            auto b = getLocalBounds().reduced (16, 12).removeFromBottom (28);
-            cancelB.setBounds (b.removeFromRight (96)); b.removeFromRight (8);
-            if (pauseB.isVisible()) { pauseB.setBounds (b.removeFromRight (96)); b.removeFromRight (8); }
-            bgB.setBounds (b.removeFromRight (96));
+            auto b = card().reduced (14, 12).removeFromBottom (25);
+            cancelB.setBounds (b.removeFromRight (90)); b.removeFromRight (6);
+            if (pauseB.isVisible()) { pauseB.setBounds (b.removeFromRight (90)); b.removeFromRight (6); }
+            bgB.setBounds (b.removeFromRight (90));
         }
     };
 
@@ -2725,7 +2826,7 @@ void Commander::updateCopyBox()
         cb->onBackground = [sp] { if (sp == nullptr) return; sp->copyInBackground = true; MessageManager::callAsync ([sp] { if (sp != nullptr) sp->copyBox = nullptr; }); };
         copyBox.reset (cb);
         addAndMakeVisible (*cb);
-        cb->setBounds (getLocalBounds().withSizeKeepingCentre (jmin (560, getWidth() - 40), 236));
+        cb->setBounds (getLocalBounds().withSizeKeepingCentre (jmin (520 + 2 * CopyBox::M, getWidth()), 214 + 2 * CopyBox::M));
     }
     auto* cb = static_cast<CopyBox*> (copyBox.get());
     String f, t;

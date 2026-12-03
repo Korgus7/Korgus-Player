@@ -18,8 +18,9 @@ public:
 
     // priebeh (číta hlavné vlákno)
     double progress() const { return total > 0 ? (double) done.load() / (double) total.load() : 0.0; }
-    int currentIndex() const { return current; }
-    int count() const { return (int) items.size(); }
+    int currentIndex() const { return jmin (filesDone.load(), jmax (0, count() - 1)); }   // poradie súboru (nie položky)
+    int count() const { const int n = fileCount.load(); return n > 0 ? n : (int) items.size(); }
+    int filesCopied() const { return filesDone; }   // celé skopírované súbory (aj pri zrušení ostanú v cieli)
     // pre okno priebehu (ako v Total Commanderi)
     int64 bytesDone() const { return done; }
     int64 bytesTotal() const { return total; }
@@ -43,7 +44,7 @@ private:
     std::vector<Item> items;
     const bool move;
     std::atomic<int64> total { 0 }, done { 0 };
-    std::atomic<int> current { 0 };
+    std::atomic<int> current { 0 }, fileCount { 0 }, filesDone { 0 };
     std::atomic<bool> cancelled { false }, finished { false }, paused { false };
     std::atomic<int64> fileDone { 0 }, fileSize { 0 };
     CriticalSection nameLock;

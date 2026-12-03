@@ -859,7 +859,7 @@ void MainComponent::transferToOther (bool move)
         tree.refreshFolder (dir);
         updateFolderInfo();
         String m = (t.wasCancelled() ? tr ("Kopírovanie zrušené · skopírované: ") : tr ("Skopírované: "))
-                   + String ((int) t.completed.size()) + tr (" → ") + dir.getFileName();
+                   + String (t.filesCopied()) + tr (" → ") + dir.getFileName();
         if (t.error.isNotEmpty()) m << " · " << t.error;
         message (m, t.error.isNotEmpty());
     });
@@ -922,7 +922,7 @@ void MainComponent::copyDroppedTo (const Array<File>& files, const File& dir)
             sp->tree.refreshFolder (dir);
             sp->updateFolderInfo();
             String m = (t.wasCancelled() ? tr ("Kopírovanie zrušené · skopírované: ") : tr ("Skopírované: "))
-                       + String ((int) t.completed.size()) + tr (" → ") + dir.getFileName();
+                       + String (t.filesCopied()) + tr (" → ") + dir.getFileName();
             if (t.error.isNotEmpty()) m << " · " << t.error;
             sp->message (m, t.error.isNotEmpty());
         });
@@ -2572,7 +2572,7 @@ bool MainComponent::moveFilesTo (const Array<File>& files, const File& dir, File
             tree.refreshFolder (dir);
             updateFolderInfo();
             String m = (t.wasCancelled() ? tr ("Presun zrušený · presunuté: ") : tr ("Presunuté: "))
-                       + String ((int) t.completed.size()) + tr (" → ") + dir.getFileName() + tr (" · Ctrl+Z vráti");
+                       + String (t.filesCopied()) + tr (" → ") + dir.getFileName() + tr (" · Ctrl+Z vráti");
             if (t.error.isNotEmpty()) m << " · " << t.error;
             message (m, t.error.isNotEmpty());
         });
