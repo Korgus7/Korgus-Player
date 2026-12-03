@@ -238,7 +238,7 @@ public:
         }
         const float s = jmin (r.getHeight() - 10.0f, maxIcon);
         auto iconArea = text.isEmpty() ? r.withSizeKeepingCentre (s, s) : Rectangle<float> (r.getX() + 7, r.getCentreY() - s / 2, s, s);
-        if (onBar) g.setColour (! isEnabled() ? col::onBar (0.35f) : (active ? Colour (0xffe6c27a) : Colours::white.withAlpha (0.95f)));
+        if (onBar) g.setColour (! isEnabled() ? col::onBar (0.35f) : (active ? Colour (0xff9cc4f2) : Colours::white.withAlpha (0.95f)));
         else g.setColour (! isEnabled() ? col::textDim.withAlpha (0.4f) : (active ? col::gold : col::text));
         g.fillPath (makeIcon (icon, iconArea));
         if (text.isNotEmpty())
