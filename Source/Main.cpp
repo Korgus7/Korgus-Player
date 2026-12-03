@@ -140,6 +140,18 @@ public:
         g.drawFittedText (name, r.withTrimmedRight (10), Justification::centredLeft, 1);
     }
 
+    // sipky v strome priecinkov: tenke ako vo Windows 11 (› zatvorene, ⌄ otvorene)
+    void drawTreeviewPlusMinusBox (Graphics& g, const Rectangle<float>& area, Colour, bool isOpen, bool isMouseOver) override
+    {
+        const auto c = area.getCentre();
+        const float s = jmin (area.getWidth(), area.getHeight()) * 0.22f + 1.5f;
+        Path p;
+        if (isOpen) { p.startNewSubPath (c.x - s, c.y - s * 0.5f); p.lineTo (c.x, c.y + s * 0.5f); p.lineTo (c.x + s, c.y - s * 0.5f); }
+        else        { p.startNewSubPath (c.x - s * 0.5f, c.y - s); p.lineTo (c.x + s * 0.5f, c.y); p.lineTo (c.x - s * 0.5f, c.y + s); }
+        g.setColour (isMouseOver ? col::text : col::textDim);
+        g.strokePath (p, PathStrokeType (1.4f, PathStrokeType::curved, PathStrokeType::rounded));
+    }
+
     // nadpisy v menu (Vzhľad, Jazyk, Zvuk…) obyčajným písmom, nie tučným
     void drawPopupMenuSectionHeader (Graphics& g, const Rectangle<int>& area, const String& name) override
     {
