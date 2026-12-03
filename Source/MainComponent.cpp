@@ -712,7 +712,7 @@ void MainComponent::resized()
     filterButton.setBounds (grp.removeFromLeft (38).reduced (3, 8));
     sortButton.setBounds (grp.removeFromLeft (38).reduced (3, 8));
     viewButton.setBounds (grp.removeFromLeft (38).reduced (3, 8));
-    searchBox.setBounds (grp.withWidth (jmin (grp.getWidth(), 230)).reduced (4, 8));
+    searchBox.setBounds (grp.withWidth (jmin (grp.getWidth(), 230)).reduced (4, 11));   // o nieco nizsie pole hladania
     updateSizeSlider();
     repaint (0, 0, getWidth(), topH);
     repaint (pathArea());   // cesta sa prekreslí aj pri ťahaní deliacej čiary medzi oknami
