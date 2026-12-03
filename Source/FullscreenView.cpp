@@ -278,7 +278,7 @@ void FullscreenView::paint (Graphics& g)
         auto m = getLocalBounds().withTrimmedBottom (50).removeFromBottom (40).withSizeKeepingCentre (jmin (getWidth() - 40, 900), 36);
         g.setColour (Colours::black.withAlpha (0.75f));
         g.fillRoundedRectangle (m.toFloat(), radius);
-        g.setColour (messageIsError ? Colour (0xffd7807a) : col::gold);
+        g.setColour (messageIsError ? Colour (0xffd7807a) : col::wave);
         g.setFont (FontOptions (15.0f));
         g.drawText (message, m.reduced (12, 0), Justification::centred, true);
     }

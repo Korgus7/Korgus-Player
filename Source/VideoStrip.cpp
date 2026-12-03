@@ -469,7 +469,7 @@ void VideoStrip::paint (Graphics& g)
     // prehrávanie
     if (position >= viewA && position <= viewB)
     {
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.fillRect (timeToX (position) - 1, ta.getY() - 2, 2, ta.getHeight() + 4);
     }
 
@@ -485,11 +485,11 @@ void VideoStrip::paint (Graphics& g)
         g.fillRect (vr);
         if (hasSelection())
         {
-            g.setColour (col::gold.withAlpha (0.8f));
+            g.setColour (col::wave.withAlpha (0.8f));
             g.fillRect (juce::Rectangle<float> (ov.getX() + (float) (ov.getWidth() * selA / duration), ov.getY() + ov.getHeight() - 3.0f,
                                           jmax (2.0f, (float) (ov.getWidth() * (selB - selA) / duration)), 3.0f));
         }
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.fillRect ((float) ov.getX() + (float) (ov.getWidth() * position / duration), (float) ov.getY(), 1.0f, (float) ov.getHeight());
     }
     else

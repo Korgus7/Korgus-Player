@@ -54,7 +54,7 @@ PlayerBar::PlayerBar (AudioPlayer& p) : player (p)
     volume.setValue (player.getVolume(), dontSendNotification);
     volume.setWantsKeyboardFocus (false);
     volume.setTooltip (tr ("Hlasitosť"));
-    volume.setColour (Slider::trackColourId, col::gold.withAlpha (0.8f));
+    volume.setColour (Slider::trackColourId, col::wave.withAlpha (0.8f));
     volume.setColour (Slider::backgroundColourId, col::line);
     volume.setColour (Slider::thumbColourId, col::text);
     volume.onValueChange = [this] { player.setVolume ((float) volume.getValue()); if (onSettingsChanged) onSettingsChanged(); };
@@ -153,7 +153,7 @@ void PlayerBar::paint (Graphics& g)
     g.drawText (title, ta, Justification::centredLeft, true);
     if (player.getQueueSize() > 0)
     {
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.setFont (FontOptions (11.5f));
         g.drawText (tr ("+") + String (player.getQueueSize()) + tr (" vo fronte"),
                     timeArea.translated (-timeArea.getWidth() - 4, 0), Justification::centredRight, false);
@@ -164,7 +164,7 @@ void PlayerBar::paint (Graphics& g)
     auto pr = progressArea.toFloat();
     g.setColour (col::line);
     g.fillRoundedRectangle (pr, 3.0f);
-    g.setColour (col::gold);
+    g.setColour (col::wave);
     g.fillRoundedRectangle (pr.withWidth (pr.getWidth() * frac), 3.0f);
     g.setColour (col::text);
     g.fillEllipse (Rectangle<float> (10, 10).withCentre ({ pr.getX() + pr.getWidth() * frac, pr.getCentreY() }));

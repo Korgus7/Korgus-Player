@@ -17,7 +17,7 @@ ImageEditor::ImageEditor (const File& f) : file (f)
         s.setValue (0, dontSendNotification);
         s.setTextBoxStyle (Slider::TextBoxRight, false, 44, 20);
         s.setDoubleClickReturnValue (true, 0);
-        s.setColour (Slider::trackColourId, col::gold.withAlpha (0.7f));
+        s.setColour (Slider::trackColourId, col::wave.withAlpha (0.7f));
         s.setColour (Slider::backgroundColourId, col::line);
         s.onValueChange = [this] { updatePreview(); };
         l.setText (tr (name), dontSendNotification);

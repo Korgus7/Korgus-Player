@@ -388,7 +388,7 @@ void NetDetail::paint (Graphics& g)
     if (h->ports.contains (554) && ! videoAvailable)
     {
         r.removeFromTop (8);
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.drawText (tr ("Na obraz z kamery treba prehrávač videa: ☰ → Stiahnuť prehrávač videa"), r.removeFromTop (20), Justification::centredLeft, true);
     }
 }

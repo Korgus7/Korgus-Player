@@ -39,7 +39,7 @@ void TabStrip::paint (Graphics& g)
         p.addRoundedRectangle (r.getX(), r.getY(), r.getWidth(), r.getHeight() + 4.0f, 5.0f, 5.0f, true, true, false, false);
         g.setColour (cur ? col::panel : (over && r.contains (mouse) ? col::panelHi.withAlpha (0.7f) : col::panel.withAlpha (0.45f)));
         g.fillPath (p);
-        if (cur) { g.setColour (col::gold); g.fillRect (r.getX() + 6.0f, r.getY(), r.getWidth() - 12.0f, 2.0f); }
+        if (cur) { g.setColour (col::wave); g.fillRect (r.getX() + 6.0f, r.getY(), r.getWidth() - 12.0f, 2.0f); }
         auto name = tabs[i].getFileName();
         if (name.isEmpty()) name = tabs[i].getFullPathName();
         g.setColour (cur ? col::text : col::textDim);

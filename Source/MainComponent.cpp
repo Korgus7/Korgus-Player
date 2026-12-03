@@ -514,7 +514,7 @@ void MainComponent::paint (Graphics& g)
         g.setColour (col::text);
         g.drawText (grid2.getFolder().getFullPathName(), head.withTrimmedLeft (42).reduced (4, 0), Justification::centredLeft, true);
         // aktívny panel = zlatá čiara hore
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.fillRect ((lastFocused == &grid2 ? grid2.getBounds() : grid.getBounds()).removeFromTop (2).translated (0, -2));
     }
 }
@@ -1048,7 +1048,7 @@ void MainComponent::batchRenameDialog()
     batchWindow->addTextEditor ("start", "1", tr ("Číslovať od"));
     batchPreview = std::make_unique<Label>();
     batchPreview->setSize (420, 60);
-    batchPreview->setColour (Label::textColourId, col::gold);
+    batchPreview->setColour (Label::textColourId, col::wave);
     batchWindow->addCustomComponent (batchPreview.get());
     batchWindow->addButton (tr ("Premenovať"), 1, KeyPress (KeyPress::returnKey));
     batchWindow->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));

@@ -236,8 +236,8 @@ void WifiTransfer::paint (Graphics& g)
     if (qr.isValid() && side > 50)
         g.drawImage (qr, Rectangle<int> (side, side).withCentre ({ r.getCentreX(), r.getY() + side / 2 }).toFloat(), RectanglePlacement::centred);
     r.removeFromTop (side + 10);
-    g.setColour (col::gold);
-    g.setFont (FontOptions (15.0f, Font::bold));
+    g.setColour (col::wave);
+    g.setFont (FontOptions (15.0f));
     g.drawText (address, r.removeFromTop (22), Justification::centred, true);
     r.removeFromTop (6);
     g.setColour (col::text);

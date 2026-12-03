@@ -63,7 +63,7 @@ void VideoView::setupBar()
     volume.setValue (resume::volume(), dontSendNotification);
     volume.setTooltip (tr ("Hlasitosť videa (↑ ↓ na celej obrazovke)"));
     volume.setWantsKeyboardFocus (false);
-    volume.setColour (Slider::trackColourId, col::gold);
+    volume.setColour (Slider::trackColourId, col::wave);
     volume.setColour (Slider::backgroundColourId, col::line);
     volume.onValueChange = [this] { setVolume (volume.getValue()); };
     addAndMakeVisible (volume);
@@ -527,7 +527,7 @@ void VideoView::paint (Graphics& g)
     g.fillRoundedRectangle (track, 2.0f);
     if (duration > 0)
     {
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.fillRoundedRectangle (track.withWidth (track.getWidth() * (float) jlimit (0.0, 1.0, position / duration)), 2.0f);
         g.setColour (col::text);
         g.setFont (FontOptions (12.0f));

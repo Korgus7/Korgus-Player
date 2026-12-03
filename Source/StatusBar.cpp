@@ -88,7 +88,7 @@ void StatusBar::paint (Graphics& g)
     g.setFont (FontOptions (12.5f));
     if (message.isNotEmpty())
     {
-        g.setColour (messageIsError ? Colour (0xffd7807a) : col::gold);
+        g.setColour (messageIsError ? Colour (0xffd7807a) : col::wave);
         g.drawText (message, left, Justification::centredLeft, true);
     }
     else

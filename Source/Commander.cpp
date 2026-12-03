@@ -1482,7 +1482,7 @@ void CmdPanel::paint (Graphics& g)
     }
     if (dropHover)
     {
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.drawRect (la, 2);
     }
 
@@ -2294,7 +2294,7 @@ void Commander::paint (Graphics& g)
     {
         const String a = String::fromUTF8 ("\xe2\x86\x91 ") + tr ("Automatické nahrávanie: ") + autoUp->local.getFileName();
         const int w = GlyphArrangement::getStringWidthInt (FontOptions (13.0f), a) + 16;
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.drawText (a, ml.removeFromRight (w).reduced (8, 0), Justification::centredRight, true);
     }
     g.setColour (msgError ? Colour (0xffe08a8a) : col::text);

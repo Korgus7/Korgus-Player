@@ -781,9 +781,9 @@ void PreviewPane::paintMidi (Graphics& g)
     {
         // vybraný úsek (uloží sa do WAV)
         const int x0 = wa.getX() + (int) (wa.getWidth() * selA), x1 = wa.getX() + (int) (wa.getWidth() * selB);
-        g.setColour (col::gold.withAlpha (0.16f));
+        g.setColour (col::wave.withAlpha (0.16f));
         g.fillRect (x0, wa.getY(), jmax (1, x1 - x0), wa.getHeight());
-        g.setColour (col::gold);
+        g.setColour (col::wave);
         g.fillRect (x0, wa.getY(), 2, wa.getHeight());
         g.fillRect (x1 - 2, wa.getY(), 2, wa.getHeight());
     }
@@ -1042,7 +1042,7 @@ void PreviewPane::paint (Graphics& g)
             g.fillRect (ia.removeFromTop (1));
             ia.removeFromTop (4);
             chips.clear();
-            g.setColour (col::gold);
+            g.setColour (col::wave);
             g.setFont (FontOptions (12.5f));
             g.drawText (photo.camera.isNotEmpty() ? photo.camera : tr ("Fotografia"), ia.removeFromTop (17), Justification::centredLeft, true);
             g.setColour (col::text.withAlpha (0.85f));
@@ -1074,7 +1074,7 @@ void PreviewPane::paint (Graphics& g)
             g.setColour (col::line);
             g.fillRect (ia.removeFromTop (1));
             ia.removeFromTop (4);
-            g.setColour (col::gold);
+            g.setColour (col::wave);
             g.setFont (FontOptions (12.5f));
             auto titleRow = ia.removeFromTop (17);
             g.drawText (fi->name, titleRow, Justification::centredLeft, true);
