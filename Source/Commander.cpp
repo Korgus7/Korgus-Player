@@ -68,9 +68,9 @@ namespace
         // biely disk s tmavsim obrysom (navrh A)
         auto b = r.withSizeKeepingCentre (jmin (r.getWidth(), 20.0f), 9.0f);   // plochy disk ako v TC, vyska sa nemeni s listou
         g.setColour (col::light ? Colour (0xffd2d8e0) : Colour (0xff8f99a6));   // odtien 2
-        g.fillRoundedRectangle (b, 2.5f);
+        g.fillRoundedRectangle (b, 1.0f);
         g.setColour (c);
-        g.drawRoundedRectangle (b, 2.0f, 1.2f);
+        g.drawRoundedRectangle (b, 1.0f, 1.2f);
         g.fillEllipse (Rectangle<float> (2.6f, 2.6f).withCentre ({ b.getRight() - 3.5f, b.getCentreY() }));
     }
 
