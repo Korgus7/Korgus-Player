@@ -65,9 +65,10 @@ namespace
 
     void drawDriveIcon (Graphics& g, Rectangle<float> r, Colour c)
     {
-        auto b = r.withSizeKeepingCentre (r.getWidth(), r.getHeight() * 0.6f);
-        g.setColour (c.withAlpha (0.18f));
-        g.fillRoundedRectangle (b, 2.0f);
+        // biely disk s tmavsim obrysom (navrh A)
+        auto b = r.withSizeKeepingCentre (r.getWidth(), jmin (r.getHeight() * 0.6f, 13.0f));
+        g.setColour (Colours::white);
+        g.fillRoundedRectangle (b, 2.5f);
         g.setColour (c);
         g.drawRoundedRectangle (b, 2.0f, 1.2f);
         g.fillEllipse (Rectangle<float> (2.6f, 2.6f).withCentre ({ b.getRight() - 3.5f, b.getCentreY() }));
@@ -82,7 +83,7 @@ namespace
         g.setColour (c);
         g.drawRect (conn, 1.1f);
         g.fillRect (conn.reduced (conn.getWidth() * 0.3f, conn.getHeight() * 0.32f));
-        g.setColour (c.withAlpha (0.25f));
+        g.setColour (Colours::white);
         g.fillRoundedRectangle (body, 2.0f);
         g.setColour (c);
         g.drawRoundedRectangle (body, 2.0f, 1.2f);
@@ -250,7 +251,7 @@ void CmdPanel::columns (Rectangle<int> row, Rectangle<int>& name, Rectangle<int>
 std::vector<CmdPanel::DriveBtn> CmdPanel::driveButtons() const
 {
     std::vector<DriveBtn> v;
-    auto r = driveArea().reduced (4, 3);
+    auto r = driveArea().reduced (4, 4);
     for (auto& d : drives)
         v.push_back ({ r.removeFromLeft (44), d, 0 });
     // mobily cez USB (MTP) hned za diskami
@@ -1286,7 +1287,7 @@ void CmdPanel::paint (Graphics& g)
         else
         {
             // disky bledosive (ako vo Windows), pismeno normalne
-            const auto dc = col::light ? Colour (0xffa3acb8) : Colour (0xffb9c1cc);
+            const auto dc = col::light ? Colour (0xff6b7684) : Colour (0xff4a5564);   // obrys disku
             if (isUsb (d)) drawUsbIcon (g, r.toFloat().removeFromLeft (25).reduced (2, 2), dc);
             else drawDriveIcon (g, r.toFloat().removeFromLeft (25).reduced (2, 2), dc);
             g.setColour (col::text);   // pismeno disku normalne, len ikona je bleda

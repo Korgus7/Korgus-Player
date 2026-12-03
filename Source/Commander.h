@@ -264,7 +264,7 @@ private:
     Hold slowRename;   // ako v TC: druhý klik na vybraný súbor (nie dvojklik) → premenovať
     bool dragStarted = false;
 
-    static constexpr int driveH = 26, pathH = 22, headH = 20, footH = 20;
+    static constexpr int driveH = 34, pathH = 22, headH = 20, footH = 20;
 public:
     int rowH = 20;                        // podľa veľkosti písma (Vzhľad)
     const Array<File>& driveList() const { return drives; }
