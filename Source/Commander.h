@@ -22,22 +22,20 @@ public:
 
     void paint (Graphics& g) override
     {
-        // na modrej liste: zvolena cast vyrazne modra (#2f80ff) s bielym textom, druha len s bielym rámikom
-        auto r = getLocalBounds().toFloat().reduced (0.5f);
-        auto half = [&] (bool right) { return right ? r.withTrimmedLeft (r.getWidth() * splitAt()) : r.withWidth (r.getWidth() * splitAt()); };
-        if (hover >= 0 && (hover == 1) != kc)
+        // ako dve tlacidla v liste: zvolene modre (#2f80ff), druhe ako ostatne tlacidla; biely text, bez ramika
+        auto r = getLocalBounds().toFloat();
+        const float split = r.getWidth() * splitAt();
+        auto left = r.withWidth (split - 3.0f), right = r.withTrimmedLeft (split + 3.0f);
+        for (int side = 0; side < 2; ++side)
         {
-            g.setColour (col::onBar (0.16f));
-            g.fillRoundedRectangle (half (hover == 1), 3.0f);
+            auto box = side == 0 ? left : right;
+            const bool sel = (side == 1) == kc;
+            g.setColour (sel ? Colour (0xff2f80ff) : col::onBar (hover == side ? 0.20f : 0.12f));
+            g.fillRoundedRectangle (box, 3.0f);
+            g.setColour (Colours::white);
+            g.setFont (FontOptions (13.5f));
+            g.drawText (side == 0 ? "Player" : "Commander", box, Justification::centred, false);
         }
-        g.setColour (col::onBar (0.55f));
-        g.drawRoundedRectangle (r, 3.0f, 1.0f);
-        g.setColour (Colour (0xff2f80ff));
-        g.fillRoundedRectangle (half (kc), 3.0f);
-        g.setFont (FontOptions (13.5f));
-        g.setColour (Colours::white);
-        g.drawText ("Player", half (false), Justification::centred, false);
-        g.drawText ("Commander", half (true), Justification::centred, false);
     }
     void mouseMove (const MouseEvent& e) override { setHover (sideAt (e.x)); }
     void mouseExit (const MouseEvent&) override { setHover (-1); }
