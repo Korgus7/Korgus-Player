@@ -1343,7 +1343,7 @@ void CmdPanel::paint (Graphics& g)
         for (int i = 1; i < 4; ++i)
             if (rs[i].getWidth() > 0)
             {
-                const bool hot = hoverSep == i - 1 || colDrag == i - 1;   // jemne ako v Playeri, pod mysou zlate
+                const bool hot = hoverSep == i - 1 || colDrag == i - 1;   // jemne ako v Playeri, pod mysou modre
                 g.setColour (hot ? col::gold : col::text.withAlpha (0.28f));
                 g.fillRect (rs[i].getX() - (hot ? 2 : 1), headArea().getY() + 5, hot ? 2 : 1, headArea().getHeight() - 10);
             }
@@ -1939,6 +1939,7 @@ Commander::Commander (PropertiesFile& s) : settings (s)
 {
     fontSize = (float) settings.getDoubleValue ("kcFont", 13.5);
     markColour = Colour::fromString (settings.getValue ("kcMarkCol", "ffe5605a"));
+    if (markColour == Colour (0xffc9a45c)) markColour = Colour (0xff2f80ff);   // zlatá už nie je – modrá
     showExtCol = settings.getBoolValue ("kcColExt", true);
     showSizeCol = settings.getBoolValue ("kcColSize", true);
     showDateCol = settings.getBoolValue ("kcColDate", true);
@@ -2019,8 +2020,8 @@ void Commander::showViewMenu (Component* target)
     const float sizes[] = { 12.0f, 13.5f, 15.0f, 17.0f };
     const char* sizeNames[] = { "Malé", "Normálne", "Veľké", "Veľmi veľké" };
     for (int i = 0; i < 4; ++i) fonts.addItem (30 + i, tr (sizeNames[i]), true, std::abs (fontSize - sizes[i]) < 0.1f);
-    const uint32 cl[] = { 0xffe5605a, 0xffc9a45c, 0xff7fbf7a, 0xffb48fd8 };
-    const char* clNames[] = { "Červená", "Zlatá", "Zelená", "Fialová" };
+    const uint32 cl[] = { 0xffe5605a, 0xff2f80ff, 0xff7fbf7a, 0xffb48fd8 };
+    const char* clNames[] = { "Červená", "Modrá", "Zelená", "Fialová" };
     for (int i = 0; i < 4; ++i) colours.addItem (40 + i, tr (clNames[i]), true, markColour.getARGB() == cl[i]);
     cols.addItem (50, tr ("Prípona"), true, showExtCol);
     cols.addItem (51, tr ("Veľkosť"), true, showSizeCol);
@@ -2089,7 +2090,7 @@ void Commander::showViewMenu (Component* target)
         if (r >= 30)
         {
             const float sizes[] = { 12.0f, 13.5f, 15.0f, 17.0f };
-            const uint32 cl[] = { 0xffe5605a, 0xffc9a45c, 0xff7fbf7a, 0xffb48fd8 };
+            const uint32 cl[] = { 0xffe5605a, 0xff2f80ff, 0xff7fbf7a, 0xffb48fd8 };
             if (r >= 30 && r < 34) sp->fontSize = sizes[r - 30];
             if (r >= 40 && r < 44) sp->markColour = Colour (cl[r - 40]);
             if (r == 50) sp->showExtCol = ! sp->showExtCol;

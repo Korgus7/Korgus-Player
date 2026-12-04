@@ -257,6 +257,7 @@ String tr (const char* utf8)
         { "Veľmi veľké", "Very large" },
         { "Červená", "Red" },
         { "Zlatá", "Gold" },
+        { "Modrá", "Blue" },
         { "Zelená", "Green" },
         { "Fialová", "Purple" },
         { "Písmo", "Font" },
