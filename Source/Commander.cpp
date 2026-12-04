@@ -647,7 +647,7 @@ void CmdPanel::fillNet()
             en.rpath = h.ipText;
             en.hostIdx = i;
             en.dir = ! h.shares.isEmpty();
-            en.colour = h.isNew ? Colour (0xffe0a040) : Colour (0xff7fbf7a);
+            en.colour = h.isNew ? Colour (0xff4a90ff) : Colour (0xff7fbf7a);   // nové zariadenie modré (bez zlatej)
             entries.push_back (en);
         }
     }
