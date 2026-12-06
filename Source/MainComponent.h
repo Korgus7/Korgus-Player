@@ -198,7 +198,7 @@ private:
     bool moveFilesTo (const Array<File>& files, const File& dir, FileGrid& source);
     void focusChangeNotify();
     void globalFocusChanged (Component*) override;
-    void showSettingsMenu();
+    void showSettingsMenu (bool tools = false);   // koliesko: nastavenia, hamburger: nástroje
     void checkForUpdates (bool manual);
     void downloadVideoPlayer();
     bool updateBusy = false;

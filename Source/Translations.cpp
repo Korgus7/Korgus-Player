@@ -9,6 +9,7 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Kontrolovať aktualizácie pri spustení", "Check for updates at startup" },
         { "Len 1×", "Only 1×" },
         { "Reg. výraz", "Reg. expr." },
         { "Aj v prípone", "Include extension" },

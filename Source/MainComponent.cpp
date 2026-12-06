@@ -85,8 +85,8 @@ MainComponent::MainComponent (const String& commandLine)
     addChildComponent (kcViewButton);
     kcMenuButton.background = true;
     kcMenuButton.setWantsKeyboardFocus (false);
-    kcMenuButton.onClick = [this] { commander->showViewMenu (&kcMenuButton, true); };
-    addChildComponent (kcMenuButton);
+    kcMenuButton.onClick = [this] { if (kcMode) commander->showViewMenu (&kcMenuButton, true); else showSettingsMenu (true); };
+    addAndMakeVisible (kcMenuButton);
     kcFtpButton.setText ("FTP");
     kcFtpButton.setTooltip (tr ("FTP pripojenia (Ctrl+F)"));
     kcFtpButton.onClick = [this] { commander->showFtp(); };
@@ -674,11 +674,9 @@ void MainComponent::resized()
     for (auto& b : placeButtons) b->onBar = true;
     {
         auto lt = top.reduced (6, 0);
-        if (kcMode)   // hamburger s nástrojmi úplne vľavo
-        {
-            kcMenuButton.setBounds (lt.removeFromLeft (40).reduced (3, 8));
-            lt.removeFromLeft (4);
-        }
+        // hamburger s nástrojmi úplne vľavo (Player aj Commander)
+        kcMenuButton.setBounds (lt.removeFromLeft (40).reduced (3, 8));
+        lt.removeFromLeft (4);
         modeButton.setBounds (lt.removeFromLeft (ModeSwitch::idealWidth() + 6).reduced (3, 11));
     }
     // rychle priecinky hned za prepinacom KP / KC
@@ -845,7 +843,6 @@ void MainComponent::setCommander (bool on)
     if (on) { commander->start(); startlog::mark ("Commander zobrazený"); } else commander->saveState();
     commander->setVisible (on);
     kcViewButton.setVisible (on);
-    kcMenuButton.setVisible (on);
     for (auto* b : std::initializer_list<Component*> { &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setVisible (on);
     resized();
     repaint();
@@ -1232,10 +1229,22 @@ namespace
     }
 }
 
-void MainComponent::showSettingsMenu()
+void MainComponent::showSettingsMenu (bool tools)
 {
-    // rovnaka stavba ako v Commanderi: vzhlad v podmenu, potom nastroje, aktualizacie a pomoc
+    // ozubene koliesko: len nastavenia; hamburger vlavo: nastroje, aktualizacie a pomoc
     PopupMenu m, look;
+    if (tools)
+    {
+        m.addItem (12, tr ("Importovať fotky z karty / fotoaparátu…"));
+        if (! VideoView::isAvailable()) m.addItem (6, tr ("Stiahnuť prehrávač videa (50 MB)"));
+        m.addSeparator();
+        m.addItem (7, tr ("Skontrolovať aktualizácie"), ! updateBusy);
+        m.addSeparator();
+        m.addItem (10, tr ("Návod na použitie"));
+        m.addItem (9, tr ("O programe Korgus Player"));
+    }
+    else
+    {
     look.addSectionHeader (tr ("Vzhľad"));
     look.addItem (1, tr ("Tmavá téma"), true, ! col::light);
     look.addItem (2, tr ("Svetlá téma"), true, col::light);
@@ -1247,17 +1256,11 @@ void MainComponent::showSettingsMenu()
     m.addSubMenu (tr ("Vzhľad a jazyk"), look);
     m.addSeparator();
     m.addItem (11, tr ("Zvukový výstup…"));
-    m.addItem (12, tr ("Importovať fotky z karty / fotoaparátu…"));
     m.addItem (5, tr ("Otvoriť v Korgus Player z Prieskumníka"), true, explorerIntegrated());
-    if (! VideoView::isAvailable()) m.addItem (6, tr ("Stiahnuť prehrávač videa (50 MB)"));
-    m.addSeparator();
-    m.addItem (7, tr ("Skontrolovať aktualizácie"), ! updateBusy);
-    m.addItem (8, tr ("Kontrolovať pri spustení"), true, settings().getBoolValue ("autoUpdate", true));
-    m.addSeparator();
-    m.addItem (10, tr ("Návod na použitie"));
-    m.addItem (9, tr ("O programe Korgus Player"));
+    m.addItem (8, tr ("Kontrolovať aktualizácie pri spustení"), true, settings().getBoolValue ("autoUpdate", true));
+    }
     Component::SafePointer<MainComponent> sp (this);
-    m.showMenuAsync (PopupMenu::Options().withTargetComponent (&settingsButton), [sp] (int r)
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (tools ? (Component*) &kcMenuButton : (Component*) &settingsButton), [sp] (int r)
     {
         if (sp == nullptr || r == 0) return;
         auto& s = sp->settings();
