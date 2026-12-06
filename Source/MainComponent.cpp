@@ -672,14 +672,17 @@ void MainComponent::resized()
         if (auto* ib = dynamic_cast<IconButton*> (c)) ib->onBar = true;
     kcFtpButton.onBar = true;
     for (auto& b : placeButtons) b->onBar = true;
-    modeButton.setBounds (top.reduced (6, 0).removeFromLeft (ModeSwitch::idealWidth() + 6).reduced (3, 11));
+    {
+        auto lt = top.reduced (6, 0);
+        if (kcMode)   // hamburger s nástrojmi úplne vľavo
+        {
+            kcMenuButton.setBounds (lt.removeFromLeft (40).reduced (3, 8));
+            lt.removeFromLeft (4);
+        }
+        modeButton.setBounds (lt.removeFromLeft (ModeSwitch::idealWidth() + 6).reduced (3, 11));
+    }
     // rychle priecinky hned za prepinacom KP / KC
     int placesRight = modeButton.getRight() + 6;
-    if (kcMode)   // hamburger s nástrojmi hneď za prepínačom
-    {
-        kcMenuButton.setBounds (top.withLeft (placesRight).removeFromLeft (40).reduced (3, 8));
-        placesRight = kcMenuButton.getRight() + 6;
-    }
     {
         auto pr = top.withLeft (placesRight);
         placesButton.setBounds (pr.removeFromLeft (40).reduced (3, 8));
