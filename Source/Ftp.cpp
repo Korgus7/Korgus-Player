@@ -367,7 +367,11 @@ void FtpSession::disconnect()
     const ScopedLock sl (lock);
     if (cfg.tls) { conn = inet = nullptr; return; }
    #if JUCE_WINDOWS
-    if (conn != nullptr) InternetCloseHandle ((HINTERNET) conn);
+    if (conn != nullptr)
+    {
+        FtpCommandA ((HINTERNET) conn, FALSE, FTP_TRANSFER_TYPE_ASCII, "QUIT", 0, nullptr);   // slušne sa odhlásiť
+        InternetCloseHandle ((HINTERNET) conn);
+    }
     if (inet != nullptr) InternetCloseHandle ((HINTERNET) inet);
    #endif
     conn = inet = nullptr;

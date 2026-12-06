@@ -1,6 +1,9 @@
 // Korgus Commander – doplnky: rýchly náhľad, obľúbené, hromadné premenovanie, hľadanie,
 // porovnanie podľa obsahu, synchronizácia priečinkov
 #include "Commander.h"
+#include <regex>
+#include <set>
+#include <unordered_map>
 
 namespace kp
 {
@@ -84,11 +87,6 @@ namespace
         void listBoxItemDoubleClicked (int row, const MouseEvent&) override { if (onPick) onPick (row); }
         void returnKeyPressed (int row) override { if (onPick) onPick (row); }
     };
-
-    String fill (String mask, const String& base, const String& ext, const String& counter)
-    {
-        return mask.replace ("[N]", base).replace ("[E]", ext).replace ("[C]", counter);
-    }
 
     struct Info { bool dir = false; int64 size = 0; Time mod; };
     using Tree = std::map<String, Info>;
@@ -521,67 +519,1155 @@ void Commander::favMenu()
     });
 }
 
-// ---------------------------------------------------------------- hromadné premenovanie (Ctrl+M)
+// ---------------------------------------------------------------- hromadné premenovanie (Ctrl+M) – okno ako v TC
+
+namespace
+{
+    // časť textu podľa „3“, „2-5“, „2-“ (od 1); prázdne = celé
+    String subRange (const String& s, const String& spec)
+    {
+        if (spec.isEmpty()) return s;
+        const int len = s.length();
+        if (! spec.containsChar ('-'))
+        {
+            const int i = spec.getIntValue();
+            return i >= 1 && i <= len ? s.substring (i - 1, i) : String();
+        }
+        const String a = spec.upToFirstOccurrenceOf ("-", false, false), b = spec.fromFirstOccurrenceOf ("-", false, false);
+        const int from = a.isEmpty() ? 1 : a.getIntValue();
+        const int to = b.isEmpty() ? len : jmin (len, b.getIntValue());
+        if (from < 1 || from > len || to < from) return {};
+        return s.substring (from - 1, to);
+    }
+
+    String expandMask (const String& mask, const String& base, const String& ext, const String& counter, const Time& t, const String& parent)
+    {
+        String out;
+        int i = 0;
+        while (i < mask.length())
+        {
+            if (mask[i] == '[')
+            {
+                const int e = mask.indexOfChar (i, ']');
+                if (e > i)
+                {
+                    const String tok = mask.substring (i + 1, e);
+                    const String rest = tok.substring (1);
+                    String rep;
+                    bool ok = true;
+                    if (tok.startsWithChar ('N') && rest.containsOnly ("0123456789-")) rep = subRange (base, rest);
+                    else if (tok.startsWithChar ('E') && rest.containsOnly ("0123456789-")) rep = subRange (ext, rest);
+                    else if (tok == "C") rep = counter;
+                    else if (tok == "P") rep = parent;
+                    else if (tok == "YMD") rep = t.formatted ("%Y%m%d");
+                    else if (tok == "hms") rep = t.formatted ("%H%M%S");
+                    else if (tok == "Y") rep = t.formatted ("%Y");
+                    else if (tok == "M") rep = t.formatted ("%m");
+                    else if (tok == "D") rep = t.formatted ("%d");
+                    else if (tok == "h") rep = t.formatted ("%H");
+                    else if (tok == "m") rep = t.formatted ("%M");
+                    else if (tok == "s") rep = t.formatted ("%S");
+                    else ok = false;
+                    if (ok) { out << rep; i = e + 1; continue; }
+                }
+            }
+            out << String::charToString (mask[i]);
+            ++i;
+        }
+        return out;
+    }
+
+    // 0 nezmenené, 1 VEĽKÉ, 2 malé, 3 Prvé písmeno veľké, 4 Každé Slovo Veľké
+    String applyCase (const String& s, int mode)
+    {
+        switch (mode)
+        {
+            case 1: return s.toUpperCase();
+            case 2: return s.toLowerCase();
+            case 3: return s.substring (0, 1).toUpperCase() + s.substring (1).toLowerCase();
+            case 4:
+            {
+                String o;
+                bool up = true;
+                for (int i = 0; i < s.length(); ++i)
+                {
+                    const juce_wchar c = s[i];
+                    o << String::charToString (up ? CharacterFunctions::toUpperCase (c) : CharacterFunctions::toLowerCase (c));
+                    up = ! CharacterFunctions::isLetterOrDigit (c);
+                }
+                return o;
+            }
+            default: return s;
+        }
+    }
+
+    String doReplace (const String& s, const String& find, const String& with, bool once, bool regex, bool& bad)
+    {
+        if (find.isEmpty()) return s;
+        if (! regex)
+        {
+            if (! once) return s.replace (find, with, true);
+            const int i = s.indexOfIgnoreCase (find);
+            return i < 0 ? s : s.substring (0, i) + with + s.substring (i + find.length());
+        }
+        try
+        {
+            const std::wregex re (find.toWideCharPointer(), std::regex::ECMAScript | std::regex::icase);
+            const std::wstring in (s.toWideCharPointer()), w (with.toWideCharPointer());
+            return String (std::regex_replace (in, re, w, once ? std::regex_constants::format_first_only : std::regex_constants::format_default).c_str());
+        }
+        catch (...) { bad = true; return s; }
+    }
+
+    struct RenItem { String name; bool dir = false; int64 size = 0; Time mod; String newName; int state = 0; };   // state: 0 bez zmeny, 1 zmena, 2 chyba
+
+    class RenameWindow : public Component, private ListBoxModel
+    {
+    public:
+        RenameWindow (std::vector<RenItem> v, StringArray others, String parentName, bool caseSens)
+            : items (std::move (v)), existing (std::move (others)), parent (std::move (parentName)), caseSensitive (caseSens)
+        {
+            setOpaque (false);
+            setWantsKeyboardFocus (true);
+            for (auto* e : { &nameMask, &extMask, &findEd, &replEd, &startEd, &stepEd, &digitsEd })
+            {
+                e->setFont (FontOptions (13.0f));
+                e->onTextChange = [this] { update(); };
+                e->onReturnKey = [this] { doRename(); };
+                e->onEscapeKey = [this] { if (onClose) onClose(); };
+                addAndMakeVisible (e);
+            }
+            nameMask.setText ("[N]", false);
+            extMask.setText ("[E]", false);
+            startEd.setText ("1", false);
+            stepEd.setText ("1", false);
+            digitsEd.setText ("1", false);
+            startEd.setInputRestrictions (9, "0123456789");
+            stepEd.setInputRestrictions (6, "0123456789-");
+            digitsEd.setInputRestrictions (1, "123456789");
+            struct Ins { TcButton* b; const char* text; const char* tok; TextEditor* ed; };
+            const Ins ins[] = { { &bN, "[N] Názov", "[N]", &nameMask }, { &bNr, "[N#-#] Rozsah", "[N1-3]", &nameMask },
+                                { &bC, "[C] Počítadlo", "[C]", &nameMask }, { &bYMD, "[YMD] Dátum", "[YMD]", &nameMask },
+                                { &bHms, "[hms] Čas", "[hms]", &nameMask }, { &bP, "[P] Priečinok", "[P]", &nameMask },
+                                { &bE, "[E] Prípona", "[E]", &extMask }, { &bEr, "[E#-#] Rozsah", "[E1-3]", &extMask },
+                                { &bC2, "[C] Počítadlo", "[C]", &extMask } };
+            for (auto& x : ins)
+            {
+                x.b->setButtonText (tr (x.text));
+                x.b->setWantsKeyboardFocus (false);
+                const String tok (x.tok);
+                TextEditor* ed = x.ed;
+                x.b->onClick = [ed, tok] { ed->insertTextAtCaret (tok); ed->grabKeyboardFocus(); };
+                addAndMakeVisible (x.b);
+            }
+            for (auto* t : { &onceT, &regexT, &extT })
+            {
+                t->onClick = [this] { update(); };
+                t->setWantsKeyboardFocus (false);
+                addAndMakeVisible (t);
+            }
+            onceT.setButtonText (tr ("Len 1×"));
+            regexT.setButtonText (tr ("Reg. výraz"));
+            extT.setButtonText (tr ("Aj v prípone"));
+            caseBox.addItemList ({ tr ("Nezmenené"), tr ("VEĽKÉ PÍSMENÁ"), tr ("malé písmená"), tr ("Prvé písmeno veľké"), tr ("Každé Slovo Veľké") }, 1);
+            caseBox.setSelectedId (1, dontSendNotification);
+            caseBox.onChange = [this] { update(); };
+            addAndMakeVisible (caseBox);
+
+            list.setModel (this);
+            list.setRowHeight (21);
+            list.setColour (ListBox::backgroundColourId, col::docBg);
+            list.setColour (ListBox::outlineColourId, col::line);
+            list.setOutlineThickness (1);
+            addAndMakeVisible (list);
+
+            renameB.setButtonText (tr ("Premenovať"));
+            renameB.onClick = [this] { doRename(); };
+            undoB.setButtonText (tr ("Späť"));
+            undoB.setEnabled (false);
+            undoB.onClick = [this] { if (onUndo && ! lastBatch.empty()) onUndo (lastBatch); };
+            closeB.setButtonText (tr ("Zavrieť"));
+            closeB.onClick = [this] { if (onClose) onClose(); };
+            helpB.setButtonText ("?");
+            helpB.onClick = [this] { showHelp(); };
+            closeX.onClick = [this] { if (onClose) onClose(); };
+            for (auto* b : { (Component*) &renameB, (Component*) &undoB, (Component*) &closeB, (Component*) &helpB, (Component*) &closeX })
+            {
+                b->setWantsKeyboardFocus (false);
+                addAndMakeVisible (b);
+            }
+            update();
+        }
+
+        std::function<void()> onClose;
+        std::function<void (const std::vector<std::pair<String, String>>&)> onRename, onUndo;   // staré → nové meno
+        bool working = false;
+
+        // po premenovaní (aj čiastočnom) – zoznam ukáže nové mená
+        void renamed (const std::vector<std::pair<String, String>>& done, bool isUndo)
+        {
+            working = false;
+            for (auto& d : done)
+                for (auto& it : items)
+                    if (it.name == d.first) { it.name = d.second; break; }
+            if (isUndo) lastBatch.clear();
+            else if (! done.empty()) lastBatch = done;
+            undoB.setEnabled (! lastBatch.empty());
+            for (auto& d : done)   // mená v priečinku (kvôli kontrole kolízií) – staré preč, nové pridať
+            {
+                existing.removeString (d.first, ! caseSensitive);
+                existing.addIfNotAlreadyThere (d.second, ! caseSensitive);
+            }
+            update();
+            nameMask.grabKeyboardFocus();
+        }
+
+        juce::Rectangle<int> card() const { return getLocalBounds().reduced (kcPopupM); }
+
+        void paint (Graphics& g) override
+        {
+            kcPaintPopup (g, card());
+            g.setColour (col::text);
+            g.setFont (FontOptions (14.0f));
+            g.drawText (tr ("Hromadné premenovanie"), card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+            g.setFont (FontOptions (12.5f));
+            for (auto& h : heads) g.drawText (h.second, h.first, Justification::bottomLeft, true);
+            // hlavička zoznamu
+            auto hr = list.getBounds().withHeight (0).translated (0, -22).withHeight (22);
+            g.setColour (col::panelHi);
+            g.fillRect (hr);
+            g.setColour (col::text);
+            const auto c = columns (hr.getWidth());
+            const char* names[] = { "Starý názov", "Nový názov", "Veľkosť", "Dátum" };
+            int x = hr.getX();
+            for (int i = 0; i < 4; ++i)
+            {
+                g.drawText (tr (names[i]), x + 8, hr.getY(), c[i] - 12, hr.getHeight(), i == 2 ? Justification::centredRight : Justification::centredLeft, true);
+                x += c[i];
+            }
+        }
+
+        void resized() override
+        {
+            heads.clear();
+            closeX.setBounds (card().getRight() - 32, card().getY() + 4, 28, 28);
+            auto r = card().reduced (12).withTrimmedTop (28);
+            auto top = r.removeFromTop (146);
+            const int gap = 12;
+            const int w = top.getWidth() - 4 * gap;
+            auto g1 = top.removeFromLeft (w * 30 / 100); top.removeFromLeft (gap);
+            auto g2 = top.removeFromLeft (w * 15 / 100); top.removeFromLeft (gap);
+            auto g3 = top.removeFromLeft (w * 25 / 100); top.removeFromLeft (gap);
+            auto g4 = top.removeFromLeft (w * 15 / 100); top.removeFromLeft (gap);
+            auto g5 = top;
+            auto head = [this] (juce::Rectangle<int>& g, const char* t) { heads.push_back ({ g.removeFromTop (20), tr (t) }); g.removeFromTop (3); };
+            auto row = [] (juce::Rectangle<int>& g) { auto x = g.removeFromTop (26); g.removeFromTop (4); return x; };
+
+            head (g1, "Maska názvu");
+            nameMask.setBounds (row (g1));
+            {
+                auto a = row (g1), b = row (g1), c = row (g1);
+                const int hw = (a.getWidth() - 6) / 2;
+                bN.setBounds (a.removeFromLeft (hw)); a.removeFromLeft (6); bNr.setBounds (a);
+                bC.setBounds (b.removeFromLeft (hw)); b.removeFromLeft (6); bYMD.setBounds (b);
+                bHms.setBounds (c.removeFromLeft (hw)); c.removeFromLeft (6); bP.setBounds (c);
+            }
+            head (g2, "Prípona");
+            extMask.setBounds (row (g2));
+            bE.setBounds (row (g2));
+            bEr.setBounds (row (g2));
+            bC2.setBounds (row (g2));
+
+            head (g3, "Hľadať a nahradiť");
+            {
+                auto a = row (g3); findEd.setBounds (a);
+                auto b = row (g3); replEd.setBounds (b);
+                auto c = row (g3);
+                const int tw = c.getWidth() / 3;
+                onceT.setBounds (c.removeFromLeft (tw)); regexT.setBounds (c.removeFromLeft (tw)); extT.setBounds (c);
+            }
+
+            head (g4, "Veľké / malé");
+            caseBox.setBounds (row (g4));
+
+            head (g5, "Počítadlo [C]");
+            {
+                auto lab = [this] (juce::Rectangle<int> rr, const char* t, TextEditor& e)
+                {
+                    heads.push_back ({ rr.removeFromLeft (rr.getWidth() / 2).withTrimmedBottom (5), tr (t) });
+                    e.setBounds (rr);
+                };
+                lab (row (g5), "Začiatok", startEd);
+                lab (row (g5), "Krok", stepEd);
+                lab (row (g5), "Číslice", digitsEd);
+            }
+
+            auto bottom = r.removeFromBottom (34).withTrimmedTop (6);
+            helpB.setBounds (bottom.removeFromLeft (28));
+            closeB.setBounds (bottom.removeFromRight (100));
+            bottom.removeFromRight (8);
+            undoB.setBounds (bottom.removeFromRight (100));
+            bottom.removeFromRight (8);
+            renameB.setBounds (bottom.removeFromRight (120));
+            r.removeFromTop (6 + 22);   // hlavička zoznamu
+            list.setBounds (r);
+        }
+
+        bool keyPressed (const KeyPress& k) override
+        {
+            if (k.isKeyCode (KeyPress::escapeKey)) { if (onClose) onClose(); return true; }
+            return false;
+        }
+        void visibilityChanged() override { if (isShowing()) { nameMask.grabKeyboardFocus(); nameMask.selectAll(); } }
+
+    private:
+        std::vector<RenItem> items;
+        StringArray existing;   // ostatné mená v priečinku
+        String parent;
+        bool caseSensitive;
+        std::vector<std::pair<String, String>> lastBatch;
+        std::vector<std::pair<juce::Rectangle<int>, String>> heads;
+        TextEditor nameMask, extMask, findEd, replEd, startEd, stepEd, digitsEd;
+        TcButton bN, bNr, bC, bYMD, bHms, bP, bE, bEr, bC2;
+        ToggleButton onceT, regexT, extT;
+        ComboBox caseBox;
+        ListBox list;
+        TcButton renameB { true }, undoB, closeB, helpB;
+        CloseX closeX;
+        String status;
+
+        std::array<int, 4> columns (int w) const
+        {
+            std::array<int, 4> c { w * 34 / 100, w * 34 / 100, w * 12 / 100, 0 };
+            c[3] = w - c[0] - c[1] - c[2];
+            return c;
+        }
+
+        bool same (const String& a, const String& b) const { return caseSensitive ? a == b : a.equalsIgnoreCase (b); }
+
+        void update()
+        {
+            const int start = startEd.getText().getIntValue();
+            const int step = stepEd.getText().isEmpty() ? 1 : stepEd.getText().getIntValue();
+            const int digits = jlimit (1, 9, digitsEd.getText().getIntValue());
+            const int caseMode = caseBox.getSelectedId() - 1;
+            bool bad = false;
+            for (size_t i = 0; i < items.size(); ++i)
+            {
+                auto& it = items[i];
+                const bool hasExt = ! it.dir && it.name.containsChar ('.') && it.name.lastIndexOfChar ('.') > 0;
+                const String base = hasExt ? it.name.upToLastOccurrenceOf (".", false, false) : it.name;
+                const String ext = hasExt ? it.name.fromLastOccurrenceOf (".", false, false) : String();
+                const int cv = start + (int) i * step;
+                const String c = (cv < 0 ? "-" : "") + String (std::abs (cv)).paddedLeft ('0', digits);
+                String n = expandMask (nameMask.getText(), base, ext, c, it.mod, parent);
+                String e = expandMask (extMask.getText(), base, ext, c, it.mod, parent);
+                if (extT.getToggleState())
+                {
+                    String whole = e.isNotEmpty() ? n + "." + e : n;
+                    whole = doReplace (whole, findEd.getText(), replEd.getText(), onceT.getToggleState(), regexT.getToggleState(), bad);
+                    it.newName = whole;
+                }
+                else
+                {
+                    n = doReplace (n, findEd.getText(), replEd.getText(), onceT.getToggleState(), regexT.getToggleState(), bad);
+                    it.newName = e.isNotEmpty() ? n + "." + e : n;
+                }
+                it.newName = applyCase (it.newName, caseMode).trim();
+                it.state = it.newName == it.name ? 0 : 1;
+                if (it.newName.isEmpty() || it.newName.containsAnyOf ("\\/:*?\"<>|") || it.newName.endsWithChar ('.')) it.state = 2;
+            }
+            // kolízie: dva nové rovnaké mená, alebo meno iného súboru v priečinku
+            for (size_t i = 0; i < items.size(); ++i)
+            {
+                auto& it = items[i];
+                if (it.state != 1) continue;
+                for (size_t k = 0; k < items.size() && it.state == 1; ++k)
+                    if (k != i && same (items[k].newName, it.newName)) it.state = 2;
+                if (it.state == 1 && existing.contains (it.newName, ! caseSensitive)) it.state = 2;
+            }
+            int changes = 0, errors = 0;
+            for (auto& it : items) { if (it.state == 1) ++changes; if (it.state == 2) ++errors; }
+            renameB.setEnabled (changes > 0 && ! working);
+            status = bad ? tr ("Chybný regulárny výraz") : String();
+            list.updateContent();
+            list.repaint();
+        }
+
+        void doRename()
+        {
+            if (working || ! renameB.isEnabled() || ! onRename) return;
+            std::vector<std::pair<String, String>> plan;
+            for (auto& it : items) if (it.state == 1) plan.push_back ({ it.name, it.newName });
+            if (plan.empty()) return;
+            working = true;
+            renameB.setEnabled (false);
+            onRename (plan);
+        }
+
+        void showHelp()
+        {
+            struct Help : public Component
+            {
+                Help() { setSize (430, 330); }
+                void paint (Graphics& g) override
+                {
+                    g.fillAll (col::panel);
+                    g.setColour (col::text);
+                    g.setFont (FontOptions (13.0f));
+                    g.drawMultiLineText (tr ("[N] celý názov bez prípony\n[N3] 3. znak názvu\n[N2-5] znaky 2 až 5, [N3-] od 3. znaku do konca\n"
+                                             "[E] prípona, [E1-2] jej časť\n[C] počítadlo (začiatok, krok a počet číslic vpravo)\n"
+                                             "[P] názov priečinka\n[YMD] dátum súboru (20261206), [hms] čas (153000)\n[Y] rok, [M] mesiac, [D] deň, [h] [m] [s]\n\n"
+                                             "Hľadať a nahradiť: veľkosť písmen sa pri hľadaní nerozlišuje.\nLen 1× nahradí len prvý výskyt.\n"
+                                             "Reg. výraz: napr. hľadať \\d+ a nahradiť $0.\nAj v prípone: hľadá v celom názve aj s príponou.\n\n"
+                                             "Červený riadok sa nepremenuje (zlý znak alebo rovnaký názov ako iný súbor)."),
+                                         12, 22, getWidth() - 24);
+                }
+            };
+            CallOutBox::launchAsynchronously (std::make_unique<Help>(), helpB.getScreenBounds(), nullptr);
+        }
+
+        int getNumRows() override { return (int) items.size() + (status.isNotEmpty() ? 1 : 0); }
+        void paintListBoxItem (int row, Graphics& g, int w, int h, bool selected) override
+        {
+            if (status.isNotEmpty())
+            {
+                if (row == 0) { g.setColour (Colour (0xffe5605a)); g.setFont (FontOptions (12.5f)); g.drawText (status, 8, 0, w - 12, h, Justification::centredLeft); return; }
+                --row;
+            }
+            if (row < 0 || row >= (int) items.size()) return;
+            const auto& it = items[(size_t) row];
+            if (selected) { g.setColour (col::accent); g.fillRect (0, 0, w, h); }
+            else if (row % 2 == 1) { g.setColour (col::docAlt); g.fillRect (0, 0, w, h); }
+            const auto c = columns (w);
+            g.setFont (FontOptions (12.5f));
+            int x = 0;
+            g.setColour (selected ? col::selText : col::text);
+            g.drawText (it.name, x + 8, 0, c[0] - 12, h, Justification::centredLeft, true); x += c[0];
+            g.setColour (it.state == 2 ? Colour (0xffe5605a) : (selected ? col::selText : (it.state == 1 ? col::text : col::textDim)));
+            g.drawText (it.newName, x + 8, 0, c[1] - 12, h, Justification::centredLeft, true); x += c[1];
+            g.setColour (selected ? col::selText : col::text);
+            g.drawText (it.dir ? String ("<DIR>") : String (it.size), x + 8, 0, c[2] - 12, h, Justification::centredRight, true); x += c[2];
+            g.drawText (it.mod.formatted ("%d.%m.%Y %H:%M:%S"), x + 8, 0, c[3] - 12, h, Justification::centredLeft, true);
+        }
+    };
+}
 
 void Commander::multiRename()
 {
     if (busy()) return;
-    if (act->isVirtual()) { message (tr ("Hromadne premenovať sa dajú súbory na disku."), true); return; }
-    const auto files = act->selection();
-    if (files.isEmpty()) return;
+    if (act->isArchive() || act->isNet()) { message (tr ("Hromadne premenovať sa dajú súbory na disku alebo na FTP."), true); return; }
     CmdPanel* p = act;
-    Component::SafePointer<Commander> sp (this);
-    dialogMulti (tr ("Hromadné premenovanie"), tr ("[N] = pôvodný názov, [C] = počítadlo, [E] = pôvodná prípona"),
-                 { tr ("Maska názvu"), tr ("Prípona"), tr ("Hľadať"), tr ("Nahradiť za"), tr ("Počítadlo od"), tr ("Počet číslic") },
-                 { "[N]", "[E]", "", "", "1", "1" }, { tr ("Ďalej"), tr ("Zrušiť") }, [sp, files, p] (int r, StringArray v)
-    {
-        if (sp == nullptr || r != 1) return;
-        std::vector<std::pair<File, File>> plan;
-        StringArray lines;
-        const int start = v[4].getIntValue(), digits = jlimit (1, 9, v[5].getIntValue());
-        for (int i = 0; i < files.size(); ++i)
+    const bool remote = p->isRemote();
+    auto sel = p->selectedEntries();
+    std::vector<RenItem> v;
+    std::set<String> names;
+    for (auto& e : sel)
+        if (! e.up && e.name.isNotEmpty())
         {
-            const auto& f = files.getReference (i);
-            const String base = f.isDirectory() ? f.getFileName() : f.getFileNameWithoutExtension();
-            const String ext = f.isDirectory() ? String() : f.getFileExtension().fromFirstOccurrenceOf (".", false, false);
-            const String c = String (start + i).paddedLeft ('0', digits);
-            String n = fill (v[0], base, ext, c);
-            const String e = f.isDirectory() ? String() : fill (v[1], base, ext, c);
-            if (v[2].isNotEmpty()) n = n.replace (v[2], v[3]);
-            const String nn = (n + (e.isNotEmpty() ? "." + e : String())).trim();
-            if (nn.isEmpty() || nn.containsAnyOf ("\\/:*?\"<>|") || nn == f.getFileName()) continue;
-            plan.push_back ({ f, f.getSiblingFile (nn) });
-            lines.add (f.getFileName() + String::fromUTF8 ("  \xe2\x86\x92  ") + nn);
+            RenItem it;
+            it.name = e.name; it.dir = e.dir; it.size = e.size; it.mod = e.mod;
+            v.push_back (it);
+            names.insert (e.name);
         }
-        if (plan.empty()) { sp->message (tr ("Názvy by sa nezmenili.")); return; }
-        sp->showList (tr ("Hromadné premenovanie – náhľad (") + items ((int) plan.size()) + ")", lines, tr ("Premenovať"), [sp, plan, p]
+    if (v.empty()) return;
+    StringArray others;
+    for (auto& n : p->entryNames()) if (names.count (n) == 0) others.add (n);
+    const String parentName = remote ? p->remoteDir().trimCharactersAtEnd ("/").fromLastOccurrenceOf ("/", false, false)
+                                     : p->getFolder().getFileName();
+    auto w = std::make_unique<RenameWindow> (std::move (v), others, parentName, remote);
+    auto* win = w.get();
+    Component::SafePointer<Commander> sp (this);
+    Component::SafePointer<CmdPanel> pp (p);
+    Component::SafePointer<Component> wp (win);
+    const File dir = p->getFolder();
+    auto session = p->session();
+    const String rdir = p->remoteDir();
+
+    // premenovanie: najprv dočasné názvy (aby sa dali aj vymeniť), potom konečné
+    auto run = [sp, pp, wp, dir, session, rdir, remote] (std::vector<std::pair<String, String>> plan, bool isUndo)
+    {
+        if (! remote)
         {
-            if (sp == nullptr) return;
-            // najprv dočasné názvy (aby sa dali aj vymeniť), potom konečné
-            std::vector<std::pair<File, File>> tmp;
+            std::vector<std::pair<String, String>> done;
+            std::vector<std::pair<File, File>> undoFiles;
+            std::vector<std::pair<size_t, File>> tmp;
             for (size_t i = 0; i < plan.size(); ++i)
             {
-                const auto t = plan[i].first.getSiblingFile (plan[i].first.getFileName() + ".kc-tmp" + String ((int) i));
-                if (plan[i].first.moveFileTo (t)) tmp.push_back ({ t, plan[i].second });
+                const File f = dir.getChildFile (plan[i].first);
+                const File t = dir.getChildFile (plan[i].first + ".kc-tmp" + String ((int) i));
+                if (f.exists() && f.moveFileTo (t)) tmp.push_back ({ i, t });
             }
-            int ok = 0, skipped = 0;
-            std::vector<std::pair<File, File>> done;
-            for (size_t i = 0; i < tmp.size(); ++i)
+            int skipped = (int) (plan.size() - tmp.size());
+            for (auto& t : tmp)
             {
-                const File orig = tmp[i].first.getSiblingFile (tmp[i].first.getFileName().upToLastOccurrenceOf (".kc-tmp", false, false));
-                if (! tmp[i].second.exists() && tmp[i].first.moveFileTo (tmp[i].second)) { ++ok; done.push_back ({ orig, tmp[i].second }); }
-                else
+                const File target = dir.getChildFile (plan[t.first].second);
+                if (! target.exists() && t.second.moveFileTo (target))
                 {
-                    ++skipped;   // cieľ už existuje → späť na pôvodný názov
-                    tmp[i].first.moveFileTo (tmp[i].first.getSiblingFile (tmp[i].first.getFileName().upToLastOccurrenceOf (".kc-tmp", false, false)));
+                    done.push_back (plan[t.first]);
+                    undoFiles.push_back ({ dir.getChildFile (plan[t.first].first), target });
+                }
+                else { ++skipped; t.second.moveFileTo (dir.getChildFile (plan[t.first].first)); }
+            }
+            if (sp == nullptr) return;
+            if (isUndo)
+            {
+                // ak je tento krok navrchu Ctrl+Z, vyhodiť ho (už je vrátený)
+                std::vector<std::pair<File, File>> fwd;
+                for (auto& u : undoFiles) fwd.push_back ({ u.second, u.first });
+                if (! sp->undoStack.empty() && sp->undoStack.back().size() == fwd.size())
+                {
+                    std::set<String> a, b;
+                    for (auto& x : sp->undoStack.back()) a.insert (x.second.getFullPathName());
+                    for (auto& x : fwd) b.insert (x.second.getFullPathName());
+                    if (a == b) sp->undoStack.pop_back();
                 }
             }
-            sp->pushUndo (done);
-            p->clearMarks();
-            p->reload();
-            sp->message (tr ("Premenované: ") + String (ok) + (skipped > 0 ? tr (" · preskočené (názov už existuje): ") + String (skipped) : String()), skipped > 0);
-        }, nullptr);
-    });
+            else sp->pushUndo (undoFiles);
+            if (pp != nullptr) { pp->clearMarks(); pp->reload(); }
+            sp->message ((isUndo ? tr ("Vrátené: ") : tr ("Premenované: ")) + String ((int) done.size())
+                         + (skipped > 0 ? tr (" · nepodarilo sa: ") + String (skipped) : String()), skipped > 0);
+            if (auto* rw = dynamic_cast<RenameWindow*> (wp.getComponent())) rw->renamed (done, isUndo);
+            return;
+        }
+        if (session == nullptr) return;
+        sp->message (tr ("Premenúvam na serveri") + String::fromUTF8 ("\xe2\x80\xa6"));
+        Thread::launch ([sp, pp, wp, session, rdir, plan, isUndo]
+        {
+            std::vector<std::pair<String, String>> done;
+            std::vector<size_t> tmp;
+            for (size_t i = 0; i < plan.size(); ++i)
+                if (session->rename (FtpSession::join (rdir, plan[i].first), FtpSession::join (rdir, plan[i].first + ".kc-tmp" + String ((int) i))))
+                    tmp.push_back (i);
+            int skipped = (int) (plan.size() - tmp.size());
+            for (auto i : tmp)
+            {
+                const String t = FtpSession::join (rdir, plan[i].first + ".kc-tmp" + String ((int) i));
+                if (session->rename (t, FtpSession::join (rdir, plan[i].second))) done.push_back (plan[i]);
+                else { ++skipped; session->rename (t, FtpSession::join (rdir, plan[i].first)); }
+            }
+            MessageManager::callAsync ([sp, pp, wp, done, skipped, isUndo]
+            {
+                if (sp == nullptr) return;
+                if (pp != nullptr) { pp->clearMarks(); pp->reload(); }
+                sp->message ((isUndo ? tr ("Vrátené: ") : tr ("Premenované: ")) + String ((int) done.size())
+                             + (skipped > 0 ? tr (" · nepodarilo sa: ") + String (skipped) : String()), skipped > 0);
+                if (auto* rw = dynamic_cast<RenameWindow*> (wp.getComponent())) rw->renamed (done, isUndo);
+            });
+        });
+    };
+    win->onClose = [sp] { if (sp != nullptr) sp->closeToolWindow(); };
+    win->onRename = [run] (const std::vector<std::pair<String, String>>& plan) { run (plan, false); };
+    win->onUndo = [run] (const std::vector<std::pair<String, String>>& last)
+    {
+        std::vector<std::pair<String, String>> back;
+        for (auto& x : last) back.push_back ({ x.second, x.first });
+        run (back, true);
+    };
+    showToolWindow (std::move (w), 1040, 640);
+}
+
+// ---------------------------------------------------------------- porovnanie podľa obsahu – okno ako v TC
+
+namespace
+{
+    struct DiffRow { int a = -1, b = -1; int kind = 0; };   // kind: 0 rovnaké, 1 zmenené, 2 len vľavo, 3 len vpravo
+
+    // Myers O((N+M)·D): páry zhodných riadkov; false = príliš veľa rozdielov
+    bool myersMatch (const int* a, int n, const int* b, int m, std::vector<std::pair<int, int>>& match, int maxD, const std::atomic<bool>& stop)
+    {
+        const int mx = n + m;
+        if (mx == 0) return true;
+        const int off = mx + 1;
+        std::vector<int> v ((size_t) (2 * mx + 3), 0);
+        std::vector<std::vector<int>> trace;
+        int fd = -1;
+        for (int d = 0; d <= mx && fd < 0; ++d)
+        {
+            if (d > maxD || stop) return false;
+            std::vector<int> snap ((size_t) (2 * d + 1));
+            for (int k = -d; k <= d; ++k) snap[(size_t) (k + d)] = v[(size_t) (k + off)];
+            trace.push_back (std::move (snap));
+            for (int k = -d; k <= d; k += 2)
+            {
+                int x = (k == -d || (k != d && v[(size_t) (k - 1 + off)] < v[(size_t) (k + 1 + off)])) ? v[(size_t) (k + 1 + off)] : v[(size_t) (k - 1 + off)] + 1;
+                int y = x - k;
+                while (x < n && y < m && a[x] == b[y]) { ++x; ++y; }
+                v[(size_t) (k + off)] = x;
+                if (x >= n && y >= m) { fd = d; break; }
+            }
+        }
+        int x = n, y = m;
+        for (int d = fd; d >= 0; --d)
+        {
+            const auto& t = trace[(size_t) d];
+            auto V = [&t, d] (int k) { return t[(size_t) (k + d)]; };
+            const int k = x - y;
+            int pk = 0, px = 0;
+            if (d > 0)
+            {
+                pk = (k == -d || (k != d && V (k - 1) < V (k + 1))) ? k + 1 : k - 1;
+                px = V (pk);
+            }
+            const int py = px - pk;
+            while (x > px && y > py) { match.push_back ({ x - 1, y - 1 }); --x; --y; }
+            x = px; y = py;
+        }
+        std::reverse (match.begin(), match.end());
+        return true;
+    }
+
+    std::vector<DiffRow> diffLines (const StringArray& A, const StringArray& B, bool caseSens, bool ignSpaces, const std::atomic<bool>& stop)
+    {
+        std::unordered_map<std::string, int> ids;
+        auto key = [&] (const String& s0)
+        {
+            String s = s0;
+            if (ignSpaces)
+            {
+                String o;
+                bool sp = false;
+                for (auto p = s.getCharPointer(); ! p.isEmpty(); ++p)
+                {
+                    const juce_wchar c = *p;
+                    if (c == ' ' || c == '\t') { sp = true; continue; }
+                    if (sp && o.isNotEmpty()) o << " ";
+                    sp = false;
+                    o << String::charToString (c);
+                }
+                s = o;
+            }
+            if (! caseSens) s = s.toLowerCase();
+            auto it = ids.emplace (s.toStdString(), (int) ids.size());
+            return it.first->second;
+        };
+        std::vector<int> a, b;
+        a.reserve ((size_t) A.size()); b.reserve ((size_t) B.size());
+        for (auto& s : A) a.push_back (key (s));
+        for (auto& s : B) b.push_back (key (s));
+        const int n = (int) a.size(), m = (int) b.size();
+        int pre = 0;
+        while (pre < n && pre < m && a[(size_t) pre] == b[(size_t) pre]) ++pre;
+        int suf = 0;
+        while (suf < n - pre && suf < m - pre && a[(size_t) (n - 1 - suf)] == b[(size_t) (m - 1 - suf)]) ++suf;
+        std::vector<std::pair<int, int>> match;
+        for (int i = 0; i < pre; ++i) match.push_back ({ i, i });
+        std::vector<std::pair<int, int>> mid;
+        if (myersMatch (a.data() + pre, n - pre - suf, b.data() + pre, m - pre - suf, mid, 2500, stop))
+            for (auto& x : mid) match.push_back ({ x.first + pre, x.second + pre });
+        for (int i = 0; i < suf; ++i) match.push_back ({ n - suf + i, m - suf + i });
+
+        std::vector<DiffRow> rows;
+        int i = 0, j = 0;
+        auto gap = [&rows] (int i0, int i1, int j0, int j1)
+        {
+            const int na = i1 - i0, nb = j1 - j0, both = jmin (na, nb);
+            for (int q = 0; q < both; ++q) rows.push_back ({ i0 + q, j0 + q, 1 });
+            for (int q = both; q < na; ++q) rows.push_back ({ i0 + q, -1, 2 });
+            for (int q = both; q < nb; ++q) rows.push_back ({ -1, j0 + q, 3 });
+        };
+        for (auto& mt : match)
+        {
+            gap (i, mt.first, j, mt.second);
+            rows.push_back ({ mt.first, mt.second, 0 });
+            i = mt.first + 1; j = mt.second + 1;
+        }
+        gap (i, n, j, m);
+        return rows;
+    }
+
+    // súbor → riadky; binárny ako hex výpis (16 bajtov na riadok)
+    StringArray loadLines (const File& f, bool hex, bool& isBinary, String& error)
+    {
+        MemoryBlock mb;
+        if (! f.loadFileAsData (mb)) { error = tr ("Súbor sa nedá otvoriť: ") + f.getFullPathName(); return {}; }
+        const auto* d = static_cast<const uint8*> (mb.getData());
+        const size_t n = mb.getSize();
+        isBinary = false;
+        for (size_t i = 0; i < jmin (n, (size_t) 8192); ++i) if (d[i] == 0) { isBinary = true; break; }
+        // UTF-16 s BOM nie je binárny
+        if (n >= 2 && ((d[0] == 0xff && d[1] == 0xfe) || (d[0] == 0xfe && d[1] == 0xff))) isBinary = false;
+        StringArray out;
+        if (hex || isBinary)
+        {
+            const size_t lim = jmin (n, (size_t) 8 * 1024 * 1024);
+            for (size_t p = 0; p < lim; p += 16)
+            {
+                String l = String::toHexString ((int) p).paddedLeft ('0', 8) + "  ";
+                String asc;
+                for (size_t q = 0; q < 16; ++q)
+                {
+                    if (p + q < lim) { l << String::toHexString ((int) d[p + q]).paddedLeft ('0', 2) << " "; asc << ((d[p + q] >= 32 && d[p + q] < 127) ? (char) d[p + q] : '.'); }
+                    else l << "   ";
+                    if (q == 7) l << " ";
+                }
+                out.add (l + " " + asc);
+            }
+            return out;
+        }
+        String text;
+        if (n >= 2 && d[0] == 0xff && d[1] == 0xfe) text = String (CharPointer_UTF16 ((const CharPointer_UTF16::CharType*) (d + 2)), (size_t) (n - 2) / 2);
+        else if (n >= 3 && d[0] == 0xef && d[1] == 0xbb && d[2] == 0xbf) text = String::fromUTF8 ((const char*) d + 3, (int) n - 3);
+        else if (CharPointer_UTF8::isValidString ((const char*) d, (int) n)) text = String::fromUTF8 ((const char*) d, (int) n);
+        else
+        {
+            // ANSI (Windows-1250, stredná Európa)
+            static const uint16 cp1250[128] = { 0x20ac, 0x0081, 0x201a, 0x0083, 0x201e, 0x2026, 0x2020, 0x2021, 0x0088, 0x2030, 0x0160, 0x2039, 0x015a, 0x0164, 0x017d, 0x0179, 0x0090, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x0098, 0x2122, 0x0161, 0x203a, 0x015b, 0x0165, 0x017e, 0x017a, 0x00a0, 0x02c7, 0x02d8, 0x0141, 0x00a4, 0x0104, 0x00a6, 0x00a7, 0x00a8, 0x00a9, 0x015e, 0x00ab, 0x00ac, 0x00ad, 0x00ae, 0x017b, 0x00b0, 0x00b1, 0x02db, 0x0142, 0x00b4, 0x00b5, 0x00b6, 0x00b7, 0x00b8, 0x0105, 0x015f, 0x00bb, 0x013d, 0x02dd, 0x013e, 0x017c, 0x0154, 0x00c1, 0x00c2, 0x0102, 0x00c4, 0x0139, 0x0106, 0x00c7, 0x010c, 0x00c9, 0x0118, 0x00cb, 0x011a, 0x00cd, 0x00ce, 0x010e, 0x0110, 0x0143, 0x0147, 0x00d3, 0x00d4, 0x0150, 0x00d6, 0x00d7, 0x0158, 0x016e, 0x00da, 0x0170, 0x00dc, 0x00dd, 0x0162, 0x00df, 0x0155, 0x00e1, 0x00e2, 0x0103, 0x00e4, 0x013a, 0x0107, 0x00e7, 0x010d, 0x00e9, 0x0119, 0x00eb, 0x011b, 0x00ed, 0x00ee, 0x010f, 0x0111, 0x0144, 0x0148, 0x00f3, 0x00f4, 0x0151, 0x00f6, 0x00f7, 0x0159, 0x016f, 0x00fa, 0x0171, 0x00fc, 0x00fd, 0x0163, 0x02d9 };
+            std::u32string w;
+            w.reserve (n);
+            for (size_t i = 0; i < n; ++i) w.push_back (d[i] < 128 ? (char32_t) d[i] : (char32_t) cp1250[d[i] - 128]);
+            text = String (CharPointer_UTF32 (reinterpret_cast<const CharPointer_UTF32::CharType*> (w.c_str())));
+        }
+        out = StringArray::fromLines (text);
+        if (out.size() > 0 && out[out.size() - 1].isEmpty() && (text.endsWithChar ('\n'))) out.remove (out.size() - 1);
+        for (auto& l : out) l = l.replace ("\t", "    ");
+        return out;
+    }
+
+    class CompareWindow;
+
+    // jedna strana porovnania (vľavo / vpravo)
+    class DiffPane : public Component
+    {
+    public:
+        DiffPane (CompareWindow& o, int s) : owner (o), side (s) { setOpaque (true); }
+        void paint (Graphics& g) override;
+        void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override;
+    private:
+        CompareWindow& owner;
+        int side;
+    };
+
+    class CompareWindow : public Component, private ScrollBar::Listener
+    {
+    public:
+        CompareWindow()
+        {
+            setOpaque (false);
+            setWantsKeyboardFocus (true);
+            for (auto* e : { &pathA, &pathB })
+            {
+                e->setFont (FontOptions (13.0f));
+                e->onReturnKey = [this] { compare(); };
+                e->onEscapeKey = [this] { if (onClose) onClose(); };
+                addAndMakeVisible (e);
+            }
+            browseA.setButtonText (">>");
+            browseB.setButtonText (">>");
+            browseA.onClick = [this] { browse (pathA); };
+            browseB.onClick = [this] { browse (pathB); };
+            compareB.setButtonText (tr ("Porovnať"));
+            compareB.onClick = [this] { compare(); };
+            nextB.setButtonText (tr ("Ďalší rozdiel"));
+            nextB.onClick = [this] { jump (1); };
+            prevB.setButtonText (tr ("Predošlý rozdiel"));
+            prevB.onClick = [this] { jump (-1); };
+            for (auto* b : { &browseA, &browseB, &compareB, &nextB, &prevB }) { b->setWantsKeyboardFocus (false); addAndMakeVisible (b); }
+            onlyDiffT.setButtonText (tr ("Len rozdiely"));
+            caseT.setButtonText (tr ("Rozlišovať malé/veľké"));
+            spacesT.setButtonText (tr ("Ignorovať viac medzier"));
+            binT.setButtonText (tr ("Binárne (hex)"));
+            caseT.setToggleState (true, dontSendNotification);
+            spacesT.setToggleState (true, dontSendNotification);
+            onlyDiffT.onClick = [this] { buildVisible(); };
+            for (auto* t : { &caseT, &spacesT, &binT }) t->onClick = [this] { if (hasResult) compare(); };
+            for (auto* t : { &onlyDiffT, &caseT, &spacesT, &binT }) { t->setWantsKeyboardFocus (false); addAndMakeVisible (t); }
+            closeX.onClick = [this] { if (onClose) onClose(); };
+            addAndMakeVisible (closeX);
+            addAndMakeVisible (paneA);
+            addAndMakeVisible (paneB);
+            vbar.addListener (this);
+            hbar.addListener (this);
+            vbar.setAutoHide (false);
+            hbar.setAutoHide (false);
+            addAndMakeVisible (vbar);
+            addAndMakeVisible (hbar);
+            nextB.setEnabled (false);
+            prevB.setEnabled (false);
+        }
+        ~CompareWindow() override { *stop = true; }
+
+        std::function<void()> onClose;
+
+        void setFiles (const File& a, const File& b, const String& nameA = {}, const String& nameB = {})
+        {
+            pathA.setText (a.getFullPathName(), false);
+            pathB.setText (b.getFullPathName(), false);
+            titleA = nameA; titleB = nameB;
+            if (a.existsAsFile() && b.existsAsFile()) compare();
+        }
+
+        // údaje pre DiffPane
+        StringArray lines[2];
+        std::vector<DiffRow> rows;
+        std::vector<int> visible;          // indexy do rows (pri „Len rozdiely“ s okolím), -1 = „…“
+        int curBlock = -1;
+        std::vector<int> blocks;           // začiatky blokov rozdielov (indexy do visible)
+        double top = 0;                    // prvý zobrazený riadok
+        int hoff = 0;                      // vodorovný posun v pixeloch
+        static constexpr int rowH = 18;
+        Font mono() const { return Font (FontOptions (Font::getDefaultMonospacedFontName(), 13.0f, Font::plain)); }
+        void scrollBy (double d) { setTop (top + d); }
+
+        juce::Rectangle<int> card() const { return getLocalBounds().reduced (kcPopupM); }
+        void paint (Graphics& g) override
+        {
+            kcPaintPopup (g, card());
+            g.setColour (col::text);
+            g.setFont (FontOptions (14.0f));
+            g.drawText (tr ("Porovnanie obsahu"), card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+            g.setFont (FontOptions (12.5f));
+            g.drawText (status, statusR, Justification::centredLeft, true);
+        }
+        void resized() override
+        {
+            closeX.setBounds (card().getRight() - 32, card().getY() + 4, 28, 28);
+            auto r = card().reduced (12).withTrimmedTop (28);
+            auto row1 = r.removeFromTop (26);
+            const int half = (row1.getWidth() - 12) / 2;
+            auto ra = row1.removeFromLeft (half), rb = row1.withTrimmedLeft (12);
+            browseA.setBounds (ra.removeFromRight (34)); ra.removeFromRight (4); pathA.setBounds (ra);
+            browseB.setBounds (rb.removeFromRight (34)); rb.removeFromRight (4); pathB.setBounds (rb);
+            r.removeFromTop (6);
+            auto row2 = r.removeFromTop (26);
+            compareB.setBounds (row2.removeFromLeft (110)); row2.removeFromLeft (6);
+            nextB.setBounds (row2.removeFromLeft (120)); row2.removeFromLeft (6);
+            prevB.setBounds (row2.removeFromLeft (130)); row2.removeFromLeft (14);
+            for (auto* t : { &onlyDiffT, &caseT, &spacesT, &binT })
+                t->setBounds (row2.removeFromLeft (GlyphArrangement::getStringWidthInt (FontOptions (13.0f), t->getButtonText()) + 34));
+            r.removeFromTop (6);
+            statusR = r.removeFromBottom (24).withTrimmedTop (4);
+            hbar.setBounds (r.removeFromBottom (12));
+            vbar.setBounds (r.removeFromRight (12));
+            const int pw = (r.getWidth() - 4) / 2;
+            paneA.setBounds (r.removeFromLeft (pw));
+            paneB.setBounds (r.withTrimmedLeft (4));
+            updateBars();
+        }
+        bool keyPressed (const KeyPress& k) override
+        {
+            const int page = jmax (1, paneA.getHeight() / rowH - 1);
+            if (k.isKeyCode (KeyPress::escapeKey)) { if (onClose) onClose(); return true; }
+            if (k.isKeyCode (KeyPress::downKey)) { scrollBy (1); return true; }
+            if (k.isKeyCode (KeyPress::upKey)) { scrollBy (-1); return true; }
+            if (k.isKeyCode (KeyPress::pageDownKey)) { scrollBy (page); return true; }
+            if (k.isKeyCode (KeyPress::pageUpKey)) { scrollBy (-page); return true; }
+            if (k.isKeyCode (KeyPress::homeKey)) { setTop (0); return true; }
+            if (k.isKeyCode (KeyPress::endKey)) { setTop (1e9); return true; }
+            if (k.isKeyCode (KeyPress::F8Key) || k == KeyPress ('n')) { jump (k.getModifiers().isShiftDown() ? -1 : 1); return true; }
+            return false;
+        }
+
+    private:
+        TextEditor pathA, pathB;
+        TcButton browseA, browseB, compareB { true }, nextB, prevB;
+        ToggleButton onlyDiffT, caseT, spacesT, binT;
+        CloseX closeX;
+        DiffPane paneA { *this, 0 }, paneB { *this, 1 };
+        ScrollBar vbar { true }, hbar { false };
+        juce::Rectangle<int> statusR;
+        String status, titleA, titleB;
+        bool hasResult = false;
+        std::shared_ptr<std::atomic<bool>> stop = std::make_shared<std::atomic<bool>> (false);
+        std::shared_ptr<std::atomic<int>> generation = std::make_shared<std::atomic<int>> (0);
+        std::unique_ptr<FileChooser> chooser;
+
+        void browse (TextEditor& ed)
+        {
+            chooser = std::make_unique<FileChooser> (tr ("Vyber súbor"), File (ed.getText()).existsAsFile() ? File (ed.getText()) : File());
+            Component::SafePointer<CompareWindow> sp (this);
+            TextEditor* e = &ed;
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectFiles, [sp, e] (const FileChooser& fc)
+            {
+                if (sp == nullptr || fc.getResult() == File()) return;
+                e->setText (fc.getResult().getFullPathName(), false);
+                if (e == &sp->pathA) sp->titleA = {}; else sp->titleB = {};
+                if (File (sp->pathA.getText()).existsAsFile() && File (sp->pathB.getText()).existsAsFile()) sp->compare();
+            });
+        }
+
+        void compare()
+        {
+            const File a (pathA.getText().trim().unquoted()), b (pathB.getText().trim().unquoted());
+            if (! a.existsAsFile() || ! b.existsAsFile()) { status = tr ("Zadaj dva existujúce súbory."); repaint(); return; }
+            status = tr ("Porovnávam") + String::fromUTF8 ("\xe2\x80\xa6");
+            repaint();
+            const bool hex = binT.getToggleState(), cs = caseT.getToggleState(), ign = spacesT.getToggleState();
+            const int gen = ++(*generation);
+            auto genPtr = generation;
+            Component::SafePointer<CompareWindow> sp (this);
+            auto stopPtr = stop;
+            Thread::launch ([sp, a, b, hex, cs, ign, gen, genPtr, stopPtr]
+            {
+                bool binA = false, binB = false;
+                String err;
+                auto la = loadLines (a, hex, binA, err);
+                auto lb = err.isEmpty() ? loadLines (b, hex || binA, binB, err) : StringArray();
+                if (err.isEmpty() && binB && ! binA && ! hex) la = loadLines (a, true, binA, err);   // jeden binárny → oba hex
+                std::vector<DiffRow> rows;
+                if (err.isEmpty() && (int) *genPtr == gen) rows = diffLines (la, lb, cs || hex, ign && ! (hex || binA || binB), *stopPtr);
+                const bool asHex = hex || binA || binB;
+                MessageManager::callAsync ([sp, la, lb, rows, err, gen, genPtr, asHex]
+                {
+                    if (sp == nullptr || (int) *genPtr != gen) return;
+                    sp->showResult (la, lb, rows, err, asHex);
+                });
+            });
+        }
+
+        void showResult (const StringArray& la, const StringArray& lb, const std::vector<DiffRow>& r, const String& err, bool asHex)
+        {
+            if (err.isNotEmpty()) { status = err; hasResult = false; repaint(); return; }
+            lines[0] = la; lines[1] = lb; rows = r;
+            hasResult = true;
+            if (asHex && ! binT.getToggleState()) binT.setToggleState (true, dontSendNotification);
+            buildVisible();
+            int nBlocks = (int) blocks.size();
+            int changed = 0;
+            for (auto& x : rows) if (x.kind != 0) ++changed;
+            const String na = titleA.isNotEmpty() ? titleA : File (pathA.getText()).getFileName();
+            const String nb = titleB.isNotEmpty() ? titleB : File (pathB.getText()).getFileName();
+            status = nBlocks == 0 ? tr ("Súbory sú rovnaké: ") + na + " = " + nb
+                                  : tr ("Rozdielov: ") + String (nBlocks) + tr ("  ·  zmenených riadkov: ") + String (changed);
+            if (nBlocks > 0) { curBlock = -1; jump (1); }
+            repaint();
+        }
+
+        void buildVisible()
+        {
+            visible.clear();
+            blocks.clear();
+            const bool only = onlyDiffT.getToggleState();
+            const int ctx = 2;
+            std::vector<char> keep (rows.size(), only ? 0 : 1);
+            if (only)
+                for (size_t i = 0; i < rows.size(); ++i)
+                    if (rows[i].kind != 0)
+                        for (int q = -ctx; q <= ctx; ++q)
+                        {
+                            const long k = (long) i + q;
+                            if (k >= 0 && k < (long) rows.size()) keep[(size_t) k] = 1;
+                        }
+            bool skipped = false;
+            for (size_t i = 0; i < rows.size(); ++i)
+            {
+                if (! keep[i]) { skipped = true; continue; }
+                if (skipped && ! visible.empty()) visible.push_back (-1);
+                skipped = false;
+                const bool startBlock = rows[i].kind != 0 && (i == 0 || rows[i - 1].kind == 0);
+                if (startBlock) blocks.push_back ((int) visible.size());
+                visible.push_back ((int) i);
+            }
+            curBlock = jmin (curBlock, (int) blocks.size() - 1);
+            nextB.setEnabled (! blocks.empty());
+            prevB.setEnabled (! blocks.empty());
+            setTop (curBlock >= 0 ? blocks[(size_t) curBlock] - 3 : 0);
+            updateBars();
+            repaint();
+        }
+
+        void jump (int dir)
+        {
+            if (blocks.empty()) return;
+            curBlock = curBlock < 0 ? (dir > 0 ? 0 : (int) blocks.size() - 1) : jlimit (0, (int) blocks.size() - 1, curBlock + dir);
+            setTop (blocks[(size_t) curBlock] - 3);
+            paneA.repaint(); paneB.repaint();
+        }
+
+        void setTop (double t)
+        {
+            const int page = jmax (1, paneA.getHeight() / rowH);
+            top = jlimit (0.0, (double) jmax (0, (int) visible.size() - page + 1), std::floor (t));
+            vbar.setCurrentRangeStart (top, dontSendNotification);
+            paneA.repaint(); paneB.repaint();
+        }
+
+        void updateBars()
+        {
+            const int page = jmax (1, paneA.getHeight() / rowH);
+            vbar.setRangeLimits (0, jmax (1, (int) visible.size() + 1), dontSendNotification);
+            vbar.setCurrentRange (top, page, dontSendNotification);
+            int longest = 0;
+            for (int s = 0; s < 2; ++s) for (auto& l : lines[s]) longest = jmax (longest, l.length());
+            const float cw = GlyphArrangement::getStringWidth (mono(), "0");
+            const int contentW = (int) (longest * cw) + 80;
+            hbar.setRangeLimits (0, jmax (1, contentW), dontSendNotification);
+            hbar.setCurrentRange (hoff, jmax (1, paneA.getWidth()), dontSendNotification);
+        }
+
+        void scrollBarMoved (ScrollBar* b, double start) override
+        {
+            if (b == &vbar) { top = std::floor (start); paneA.repaint(); paneB.repaint(); }
+            else { hoff = (int) start; paneA.repaint(); paneB.repaint(); }
+        }
+    };
+
+    void DiffPane::mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w)
+    {
+        if (e.mods.isShiftDown() || std::abs (w.deltaX) > std::abs (w.deltaY)) return;
+        owner.scrollBy (-w.deltaY * 8.0);
+    }
+
+    void DiffPane::paint (Graphics& g)
+    {
+        g.fillAll (col::docBg);
+        const auto f = owner.mono();
+        const float cw = GlyphArrangement::getStringWidth (f, "0");
+        const int rh = CompareWindow::rowH;
+        const int gutter = 52;
+        const auto& L = owner.lines[side];
+        const auto& O = owner.lines[1 - side];
+        const int first = (int) owner.top;
+        const int curStart = owner.curBlock >= 0 ? owner.blocks[(size_t) owner.curBlock] : -1;
+        g.setFont (f);
+        for (int r = 0; r * rh < getHeight(); ++r)
+        {
+            const int vi = first + r;
+            if (vi >= (int) owner.visible.size()) break;
+            const int y = r * rh;
+            const int ri = owner.visible[(size_t) vi];
+            if (ri < 0)
+            {
+                g.setColour (col::textDim);
+                g.drawText (String::fromUTF8 ("\xe2\x80\xa6"), gutter + 6, y, 40, rh, Justification::centredLeft);
+                continue;
+            }
+            const auto& d = owner.rows[(size_t) ri];
+            const int idx = side == 0 ? d.a : d.b;
+            const int oidx = side == 0 ? d.b : d.a;
+            Colour bg = Colours::transparentBlack;
+            if (d.kind == 1) bg = col::accent.withAlpha (0.55f);
+            else if (idx >= 0 && d.kind != 0) bg = side == 0 ? Colour (0xffe5605a).withAlpha (0.22f) : Colour (0xff7fbf7a).withAlpha (0.22f);
+            else if (idx < 0) bg = col::panel;
+            if (! bg.isTransparent()) { g.setColour (bg); g.fillRect (gutter, y, getWidth() - gutter, rh); }
+            // aktuálny rozdiel – značka v okraji
+            if (curStart >= 0 && d.kind != 0)
+            {
+                int s = vi;
+                while (s > 0 && owner.visible[(size_t) (s - 1)] >= 0 && owner.rows[(size_t) owner.visible[(size_t) (s - 1)]].kind != 0) --s;
+                if (s == curStart) { g.setColour (col::accentHi); g.fillRect (0, y, 4, rh); }
+            }
+            if (idx < 0) continue;
+            g.setColour (col::textDim);
+            g.drawText (String (idx + 1), 4, y, gutter - 10, rh, Justification::centredRight);
+            const String& s = L[idx];
+            g.saveState();
+            g.reduceClipRegion (gutter + 2, y, getWidth() - gutter - 2, rh);
+            const float x0 = (float) (gutter + 6 - owner.hoff);
+            // pri zmenenom riadku zvýrazniť rozdielny úsek
+            if (d.kind == 1 && oidx >= 0)
+            {
+                const String& o = O[oidx];
+                int p = 0;
+                const int ls = s.length(), lo = o.length();
+                while (p < ls && p < lo && s[p] == o[p]) ++p;
+                int q = 0;
+                while (q < ls - p && q < lo - p && s[ls - 1 - q] == o[lo - 1 - q]) ++q;
+                if (ls - q > p)
+                {
+                    g.setColour (col::accentHi);
+                    g.fillRect (x0 + p * cw, (float) y + 1, (ls - q - p) * cw, (float) rh - 2);
+                }
+            }
+            g.setColour (col::text);
+            g.drawSingleLineText (s, (int) x0, y + rh - 5);
+            g.restoreState();
+        }
+        g.setColour (col::line);
+        g.drawRect (getLocalBounds());
+        g.drawVerticalLine (gutter, 0.0f, (float) getHeight());
+    }
+}
+
+void Commander::showToolWindow (std::unique_ptr<Component> w, int width, int height)
+{
+    if (listWin != nullptr) return;
+    w->getProperties().set ("kcW", width);
+    w->getProperties().set ("kcH", height);
+    listWin = std::move (w);
+    addAndMakeVisible (*listWin);
+    resized();
+    listWin->enterModalState (true);
+    listWin->grabKeyboardFocus();
+}
+
+void Commander::closeToolWindow()
+{
+    if (listWin == nullptr) return;
+    listWin->exitModalState (0);
+    auto* c = listWin.release();
+    c->setVisible (false);
+    MessageManager::callAsync ([c] { delete c; });
+    focusActive();
+}
+
+void Commander::compareFiles()
+{
+    if (busy()) return;
+    struct Src { CmdPanel* p; CmdPanel::Entry e; };
+    std::vector<Src> src;
+    auto usable = [] (const CmdPanel::Entry& e) { return ! e.up && ! e.dir && e.name.isNotEmpty(); };
+    {
+        std::vector<CmdPanel::Entry> sel;
+        if (! act->isArchive() && ! act->isNet())
+            for (auto& e : act->selectedEntries()) if (usable (e)) sel.push_back (e);
+        if (sel.size() >= 2) { src.push_back ({ act, sel[0] }); src.push_back ({ act, sel[1] }); }
+        else
+            for (auto* p : { &left, &right })
+            {
+                if (p->isArchive() || p->isNet()) continue;
+                if (const auto* e = p->currentEntry(); e != nullptr && usable (*e)) src.push_back ({ p, *e });
+            }
+    }
+    Component::SafePointer<Commander> sp (this);
+    auto open = [sp] (File a, File b, String na, String nb)
+    {
+        if (sp == nullptr || sp->busy()) return;
+        auto w = std::make_unique<CompareWindow>();
+        auto* win = w.get();
+        win->onClose = [sp] { if (sp != nullptr) sp->closeToolWindow(); };
+        sp->showToolWindow (std::move (w), 4000, 4000);
+        win->setFiles (a, b, na, nb);
+    };
+    if (src.size() < 2) { open ({}, {}, {}, {}); return; }
+
+    // súbory zo servera najprv stiahnuť do dočasného priečinka
+    const auto tmp = File::getSpecialLocation (File::tempDirectory).getChildFile ("Korgus FTP").getChildFile ("porovnanie");
+    tmp.deleteRecursively();
+    File local[2];
+    String names[2];
+    std::vector<std::pair<std::shared_ptr<FtpSession>, FtpJob::Item>> downloads;
+    for (int i = 0; i < 2; ++i)
+    {
+        auto& s = src[(size_t) i];
+        names[i] = s.e.name;
+        if (s.p->isRemote())
+        {
+            local[i] = tmp.getChildFile (i == 0 ? "a" : "b").getChildFile (s.e.name);
+            local[i].getParentDirectory().createDirectory();
+            downloads.push_back ({ s.p->session(), { local[i], s.e.rpath, false, s.e.size } });
+            names[i] = s.p->session()->displayPrefix() + s.e.rpath;
+        }
+        else local[i] = s.e.file;
+    }
+    if (downloads.empty()) { open (local[0], local[1], {}, {}); return; }
+    auto next = std::make_shared<std::function<void (size_t)>>();
+    const File la = local[0], lb = local[1];
+    const String na = names[0], nb = names[1];
+    std::weak_ptr<std::function<void (size_t)>> weakNext = next;
+    *next = [sp, downloads, weakNext, open, la, lb, na, nb] (size_t i)
+    {
+        if (sp == nullptr) return;
+        if (i >= downloads.size()) { open (la, lb, na, nb); return; }
+        auto self = weakNext.lock();
+        sp->startFtpJob (downloads[i].first, FtpJob::Kind::Download, { downloads[i].second }, false, [sp, self, i] (FtpJob& j)
+        {
+            if (sp == nullptr || self == nullptr) return;
+            if (j.error.isNotEmpty()) { sp->message (j.error, true); return; }
+            (*self) (i + 1);
+        });
+    };
+    (*next) (0);
 }
 
 // ---------------------------------------------------------------- hľadanie (Alt+F7)
@@ -652,105 +1738,6 @@ void Commander::searchFiles()
 }
 
 // ---------------------------------------------------------------- porovnanie podľa obsahu
-
-void Commander::compareFiles()
-{
-    if (busy()) return;
-    File a, b;
-    const auto sel = act->selection();
-    if (sel.size() >= 2 && sel[0].existsAsFile() && sel[1].existsAsFile()) { a = sel[0]; b = sel[1]; }
-    else { a = act->currentFile(); b = otherPanel().currentFile(); if (&otherPanel() == &left) std::swap (a, b); }
-    if (! a.existsAsFile() || ! b.existsAsFile())
-    {
-        message (tr ("Daj kurzor na súbor v oboch paneloch, alebo označ dva súbory."), true);
-        return;
-    }
-    Component::SafePointer<Commander> sp (this);
-    startTask (tr ("Porovnávam"), [a, b] (TaskJob& j)
-    {
-        FileInputStream ia (a), ib (b);
-        if (! ia.openedOk() || ! ib.openedOk()) { j.error = tr ("Súbor sa nedá otvoriť."); return; }
-        // rovnaké bajty?
-        bool same = a.getSize() == b.getSize();
-        int64 firstDiff = -1, pos = 0;
-        bool textLike = a.getSize() < 5 * 1024 * 1024 && b.getSize() < 5 * 1024 * 1024;
-        HeapBlock<char> ba (65536), bb (65536);
-        for (;;)
-        {
-            if (j.cancelled) return;
-            const int na = ia.read (ba, 65536), nb = ib.read (bb, 65536);
-            if (na <= 0 && nb <= 0) break;
-            const int n = jmin (na, nb);
-            if (pos < 8192)
-                for (int i = 0; i < jmax (na, nb) && i < 8192; ++i)
-                    if ((i < na && ba[i] == 0) || (i < nb && bb[i] == 0)) textLike = false;
-            if (firstDiff < 0)
-                for (int i = 0; i < n; ++i) if (ba[i] != bb[i]) { firstDiff = pos + i; break; }
-            if (firstDiff < 0 && na != nb) firstDiff = pos + n;
-            pos += jmax (na, nb);
-            j.progress = (double) pos / (double) jmax ((int64) 1, jmax (a.getSize(), b.getSize()));
-            if (firstDiff >= 0 && ! textLike) break;
-        }
-        same = same && firstDiff < 0;
-        if (same) { j.result = "same"; return; }
-        if (! textLike) { j.result = "bin:" + String (firstDiff); return; }
-
-        StringArray la = StringArray::fromLines (a.loadFileAsString()), lb = StringArray::fromLines (b.loadFileAsString());
-        const int n = la.size(), m = lb.size();
-        std::vector<String> out;
-        if ((int64) n * m <= 4000000)
-        {
-            std::vector<int> dp ((size_t) (n + 1) * (size_t) (m + 1), 0);
-            auto at = [&] (int i, int k) -> int& { return dp[(size_t) i * (size_t) (m + 1) + (size_t) k]; };
-            for (int i = n - 1; i >= 0; --i)
-                for (int k = m - 1; k >= 0; --k)
-                    at (i, k) = la[i] == lb[k] ? at (i + 1, k + 1) + 1 : jmax (at (i + 1, k), at (i, k + 1));
-            int i = 0, k = 0;
-            while (i < n || k < m)
-            {
-                if (i < n && k < m && la[i] == lb[k]) { out.push_back ("  " + la[i]); ++i; ++k; }
-                else if (i < n && (k == m || at (i + 1, k) >= at (i, k + 1))) { out.push_back ("- " + la[i]); ++i; }
-                else { out.push_back ("+ " + lb[k]); ++k; }
-            }
-        }
-        else
-            for (int i = 0; i < jmax (n, m); ++i)
-            {
-                if (i < n && i < m && la[i] == lb[i]) out.push_back ("  " + la[i]);
-                else { if (i < n) out.push_back ("- " + la[i]); if (i < m) out.push_back ("+ " + lb[i]); }
-            }
-        // dlhé rovnaké úseky skrátiť
-        std::vector<String> shortOut;
-        for (size_t i = 0; i < out.size();)
-        {
-            size_t e = i;
-            while (e < out.size() && out[e].startsWith ("  ")) ++e;
-            if (e - i > 6)
-            {
-                shortOut.push_back (out[i]); shortOut.push_back (out[i + 1]);
-                shortOut.push_back (String::fromUTF8 ("  \xe2\x80\xa6"));
-                shortOut.push_back (out[e - 2]); shortOut.push_back (out[e - 1]);
-                i = e;
-            }
-            else if (e > i) { for (size_t q = i; q < e; ++q) shortOut.push_back (out[q]); i = e; }
-            else shortOut.push_back (out[i++]);
-        }
-        j.lines = shortOut;
-        j.result = "text";
-    }, [sp, a, b] (TaskJob& j)
-    {
-        if (sp == nullptr) return;
-        if (j.error.isNotEmpty()) { sp->message (j.error, true); return; }
-        const String r = j.result.toString();
-        if (r == "same") { sp->message (tr ("Súbory sú rovnaké: ") + a.getFileName() + " = " + b.getFileName()); return; }
-        if (r.startsWith ("bin:")) { sp->message (tr ("Súbory sa líšia (prvý rozdiel na bajte ") + r.substring (4) + ")."); return; }
-        StringArray lines;
-        for (auto& l : j.lines) lines.add (l);
-        sp->message ({});
-        sp->showList (tr ("Porovnanie: ") + a.getFileName() + String::fromUTF8 ("  \xe2\x86\x94  ") + b.getFileName()
-                      + tr ("  (− len vľavo, + len vpravo)"), lines, {}, nullptr, nullptr);
-    });
-}
 
 // ---------------------------------------------------------------- synchronizácia priečinkov
 

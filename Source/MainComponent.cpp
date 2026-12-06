@@ -83,6 +83,10 @@ MainComponent::MainComponent (const String& commandLine)
     kcViewButton.setWantsKeyboardFocus (false);
     kcViewButton.onClick = [this] { commander->showViewMenu (&kcViewButton); };
     addChildComponent (kcViewButton);
+    kcMenuButton.background = true;
+    kcMenuButton.setWantsKeyboardFocus (false);
+    kcMenuButton.onClick = [this] { commander->showViewMenu (&kcMenuButton, true); };
+    addChildComponent (kcMenuButton);
     kcFtpButton.setText ("FTP");
     kcFtpButton.setTooltip (tr ("FTP pripojenia (Ctrl+F)"));
     kcFtpButton.onClick = [this] { commander->showFtp(); };
@@ -664,13 +668,18 @@ void MainComponent::resized()
     // vsetky tlacidla hornej listy kreslit pre modru listu
     for (auto* c : std::initializer_list<Component*> { &upButton, &filterButton, &sortButton, &viewButton, &dualButton, &settingsButton, &copyPathButton,
                                                         &slideshowButton, &placesButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton,
-                                                        &kcCmdButton, &kcShellButton, &kcViewButton })
+                                                        &kcCmdButton, &kcShellButton, &kcViewButton, &kcMenuButton })
         if (auto* ib = dynamic_cast<IconButton*> (c)) ib->onBar = true;
     kcFtpButton.onBar = true;
     for (auto& b : placeButtons) b->onBar = true;
     modeButton.setBounds (top.reduced (6, 0).removeFromLeft (ModeSwitch::idealWidth() + 6).reduced (3, 11));
     // rychle priecinky hned za prepinacom KP / KC
     int placesRight = modeButton.getRight() + 6;
+    if (kcMode)   // hamburger s nástrojmi hneď za prepínačom
+    {
+        kcMenuButton.setBounds (top.withLeft (placesRight).removeFromLeft (40).reduced (3, 8));
+        placesRight = kcMenuButton.getRight() + 6;
+    }
     {
         auto pr = top.withLeft (placesRight);
         placesButton.setBounds (pr.removeFromLeft (40).reduced (3, 8));
@@ -833,6 +842,7 @@ void MainComponent::setCommander (bool on)
     if (on) { commander->start(); startlog::mark ("Commander zobrazený"); } else commander->saveState();
     commander->setVisible (on);
     kcViewButton.setVisible (on);
+    kcMenuButton.setVisible (on);
     for (auto* b : std::initializer_list<Component*> { &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setVisible (on);
     resized();
     repaint();

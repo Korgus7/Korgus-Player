@@ -162,7 +162,8 @@ private:
     void rebuildPlaces();
     void showPlacesMenu();
     void openPlace (const File& dir, bool otherPanel);
-    IconButton kcViewButton { Icon::Gear, tr ("Možnosti zobrazenia") };
+    IconButton kcViewButton { Icon::Gear, tr ("Nastavenia Commandera") };
+    IconButton kcMenuButton { Icon::Menu, tr ("Nástroje") };
     std::unique_ptr<Commander> commander;
     ThumbCache kcThumbs { 120 };          // náhľady v Korgus Commanderi
     bool kcMode = false;

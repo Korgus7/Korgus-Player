@@ -285,12 +285,28 @@ std::vector<CmdPanel::DriveBtn> CmdPanel::driveButtons() const
 void CmdPanel::disconnectFtp()
 {
     if (keep == nullptr && ftp == nullptr) return;
-    const bool wasRemote = ftp != nullptr;
-    const String host = (keep != nullptr ? keep : ftp)->info().host;
-    keep.reset();
-    if (wasRemote) setFolder (folder);   // späť na disk (spojenie sa zavrie)
-    else repaint();
+    auto s = keep != nullptr ? keep : ftp;
+    const String host = s->info().host;
+    owner.closeFtp (s);
     owner.message (tr ("FTP odpojené: ") + host);
+}
+
+void CmdPanel::releaseSession (const std::shared_ptr<FtpSession>& s)
+{
+    if (s == nullptr) return;
+    if (ftp == s)   // späť na disk
+        setFolder (folder.isDirectory() ? folder : File::getSpecialLocation (File::userHomeDirectory));
+    if (ftp == s) { ftp.reset(); rdir = {}; }
+    if (keep == s) { keep.reset(); keepDir = {}; }
+    repaint();
+}
+
+void Commander::closeFtp (std::shared_ptr<FtpSession> s)
+{
+    if (s == nullptr) return;
+    left.releaseSession (s);
+    right.releaseSession (s);
+    if (! s->isMtp()) s->disconnect();   // spojenie sa zavrie hneď, aj keď ho ešte drží úloha na pozadí
 }
 
 void CmdPanel::openPhone (int i)
@@ -1979,6 +1995,9 @@ Commander::~Commander()
     transfer.reset();
     ftpJob.reset();
     task.reset();
+    // pri zatvorení programu zavrieť všetky FTP spojenia
+    for (auto s : { left.session(), left.keptSession(), right.session(), right.keptSession() })
+        if (s != nullptr && ! s->isMtp()) s->disconnect();
 }
 
 void Commander::start()
@@ -2010,9 +2029,11 @@ void Commander::start()
     focusActive();
 }
 
-void Commander::showViewMenu (Component* target)
+void Commander::showViewMenu (Component* target, bool tools)
 {
     PopupMenu m;
+    if (! tools)   // ozubené koliesko: len nastavenia
+    {
     m.addSectionHeader (tr ("Zobrazenie súborov"));
     m.addItem (1, tr ("Zobrazovať skryté položky"), true, showHidden);
     m.addItem (2, tr ("Zobrazovať systémové súbory"), true, showSystem);
@@ -2041,7 +2062,9 @@ void Commander::showViewMenu (Component* target)
     look.addItem (62, "Slovensky", true, ! english);
     look.addItem (63, "English", true, english);
     m.addSubMenu (tr ("Vzhľad a správanie"), look);
-    m.addSectionHeader (tr ("Nástroje"));
+    }
+    else   // hamburger vľavo: nástroje
+    {
     m.addItem (10, tr ("Hľadať súbory") + "\tAlt+F7");
     m.addItem (11, tr ("Synchronizovať priečinky"));
     m.addItem (12, tr ("Porovnať podľa obsahu"));
@@ -2075,6 +2098,7 @@ void Commander::showViewMenu (Component* target)
     pairs.addItem (199, tr ("Uložiť aktuálne panely ako dvojicu…"));
     pairs.addSubMenu (tr ("Odstrániť"), delPairs, delPairs.getNumItems() > 0);
     m.addSubMenu (tr ("Dvojice priečinkov (synchronizácia)"), pairs);
+    }
     Component::SafePointer<Commander> sp (this);
     m.showMenuAsync (PopupMenu::Options().withTargetComponent (target), [sp] (int r)
     {

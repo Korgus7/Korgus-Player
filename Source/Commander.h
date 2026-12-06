@@ -137,6 +137,9 @@ public:
     void disconnectFtp();                 // Ctrl+Shift+F alebo × pri FTP v lište diskov
     const String& remoteDir() const { return rdir; }
     void forgetSession (const std::shared_ptr<FtpSession>& s) { if (keep == s) { keep.reset(); keepDir = {}; repaint(); } }
+    StringArray entryNames() const { StringArray a; for (auto& e : entries) if (! e.up) a.add (e.name); return a; }
+    void releaseSession (const std::shared_ptr<FtpSession>& s);   // panel pusti spojenie (aj zobrazene, aj odlozene)
+    std::shared_ptr<FtpSession> keptSession() const { return keep; }
     std::vector<Entry> selectedEntries() const;
     const Entry* currentEntry() const;
     bool hasName (const String& n) const;
@@ -314,7 +317,7 @@ public:
     void saveState();
     void focusActive();
     std::function<void (const File&)> onView;   // F3 → zobraziť v Playeri
-    void showViewMenu (Component* target);       // možnosti zobrazenia
+    void showViewMenu (Component* target, bool tools = false);   // koliesko: nastavenia, hamburger: nástroje
     bool showHidden = false, showSystem = false;
 
     void paint (Graphics& g) override;
@@ -336,6 +339,7 @@ public:
     void dropped (CmdPanel& from, CmdPanel& to, bool move);
     void droppedFromOutside (const Array<File>& files, const File& target, CmdPanel& to);
     void message (const String& m, bool error = false);
+    void closeFtp (std::shared_ptr<FtpSession> s);   // zavrie spojenie v oboch paneloch
     void dialog (const String& title, const String& text, const String* edit, const StringArray& buttons,
                  std::function<void (int, String)> done,
                  std::function<void (AlertWindow&)> setup = nullptr, std::function<void (int, AlertWindow&)> doneW = nullptr);
@@ -387,6 +391,8 @@ public:
     TextEditor cmdLine;                   // príkazový riadok pod panelmi
     void dialogMulti (const String& title, const String& text, const StringArray& labels, const StringArray& values,
                       const StringArray& buttons, std::function<void (int, StringArray)> done);
+    void showToolWindow (std::unique_ptr<Component> w, int width, int height);   // okno nad panelmi (premenovanie, porovnanie)
+    void closeToolWindow();
     void showList (const String& title, const StringArray& lines, const String& action,
                    std::function<void()> onAction, std::function<void (int)> onPick);
     void showFtp();
