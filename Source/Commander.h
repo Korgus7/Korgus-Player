@@ -190,6 +190,9 @@ public:
     // Ctrl+B: všetky súbory z podpriečinkov v jednom zozname
     void toggleFlat();
     bool isFlat() const { return flat; }
+    // výsledky hľadania v paneli („..“ alebo iný priečinok = späť na bežný zoznam)
+    void setResults (const File& root, const Array<File>& files);
+    bool isResults() const { return results; }
 
     bool active = false;
 
@@ -208,7 +211,7 @@ public:
     void itemDragEnter (const SourceDetails&) override { dropHover = true; repaint(); }
     void itemDragExit (const SourceDetails&) override { dropHover = false; repaint(); }
     // súbory pretiahnuté zvonku (Prieskumník, Player, e-mail…) → kopírovať sem
-    bool isInterestedInFileDrag (const StringArray&) override { return ! net && ftp == nullptr && arc == File(); }
+    bool isInterestedInFileDrag (const StringArray&) override { return ! net && ftp == nullptr && arc == File() && ! results; }
     void fileDragEnter (const StringArray&, int, int) override { dropHover = true; repaint(); }
     void fileDragExit (const StringArray&) override { dropHover = false; repaint(); }
     void filesDropped (const StringArray& files, int x, int y) override;
@@ -247,6 +250,9 @@ private:
     StringArray tabs;
     int curTab = 0;
     bool flat = false;
+    bool results = false;
+    Array<File> found;                    // výsledky hľadania
+    bool listed() const { return flat || results; }   // názov v zozname je cesta, nie len meno
     bool thumbs = false;
     bool net = false;
     String netIp;

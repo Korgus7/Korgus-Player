@@ -90,6 +90,7 @@ MainComponent::MainComponent (const String& commandLine)
     kcFtpButton.setText ("FTP");
     kcFtpButton.setTooltip (tr ("FTP pripojenia (Ctrl+F)"));
     kcFtpButton.onClick = [this] { commander->showFtp(); };
+    kcFindButton.onClick = [this] { commander->searchFiles(); };
     kcNetButton.onClick = [this] { commander->toggleNet(); };
     kcWifiButton.onClick = [this] { openWifi(); };
     kcDiskButton.onClick = [this] { commander->driveOverview(); };
@@ -111,11 +112,11 @@ MainComponent::MainComponent (const String& commandLine)
     kcFtpButton.setSubtle (true);
     kcFtpButton.setFontSize (13.0f);
     addChildComponent (kcFtpButton);
-    kcNetButton.setText (tr ("Sieť")); kcWifiButton.setText (tr ("Mobil")); kcDiskButton.setText (tr ("Disky")); kcSwapButton.setText (tr ("Vymeniť"));   // vacsie ikony s popisom
+    kcFindButton.setText (tr ("Hľadať")); kcNetButton.setText (tr ("Sieť")); kcWifiButton.setText (tr ("Mobil")); kcDiskButton.setText (tr ("Disky")); kcSwapButton.setText (tr ("Vymeniť"));   // vacsie ikony s popisom
     kcCmdButton.setText ("CMD"); kcShellButton.setText ("Shell");
-    for (auto* b : std::initializer_list<IconButton*> { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setMaxIcon (22.0f);
-    for (auto* b : std::initializer_list<IconButton*> { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->activeFill = true;
-    for (auto* b : std::initializer_list<IconButton*> { &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton })
+    for (auto* b : std::initializer_list<IconButton*> { &kcFindButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setMaxIcon (22.0f);
+    for (auto* b : std::initializer_list<IconButton*> { &kcFindButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->activeFill = true;
+    for (auto* b : std::initializer_list<IconButton*> { &kcFindButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton })
     {
         b->background = true;
         b->setWantsKeyboardFocus (false);
@@ -667,7 +668,7 @@ void MainComponent::resized()
     auto top = r.removeFromTop (topH);
     // vsetky tlacidla hornej listy kreslit pre modru listu
     for (auto* c : std::initializer_list<Component*> { &upButton, &filterButton, &sortButton, &viewButton, &dualButton, &settingsButton, &copyPathButton,
-                                                        &slideshowButton, &placesButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton,
+                                                        &slideshowButton, &placesButton, &kcFindButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton,
                                                         &kcCmdButton, &kcShellButton, &kcViewButton, &kcMenuButton })
         if (auto* ib = dynamic_cast<IconButton*> (c)) ib->onBar = true;
     kcFtpButton.onBar = true;
@@ -692,11 +693,11 @@ void MainComponent::resized()
         kcViewButton.setBounds (top.reduced (6, 0).removeFromRight (38).reduced (3, 8));
         {
             // FTP, Sieť, Mobil, Disky – ikony s popisom v strede hornej lišty
-            Button* bs[] = { &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton };
+            Button* bs[] = { &kcFindButton, &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton };
             const int h = jmax (modeButton.getHeight(), top.getHeight() - 14);
-            const int ws[] = { 52, kcNetButton.idealWidth (h), kcWifiButton.idealWidth (h), kcDiskButton.idealWidth (h), kcSwapButton.idealWidth (h),
+            const int ws[] = { kcFindButton.idealWidth (h), 52, kcNetButton.idealWidth (h), kcWifiButton.idealWidth (h), kcDiskButton.idealWidth (h), kcSwapButton.idealWidth (h),
                                kcCmdButton.idealWidth (h), kcShellButton.idealWidth (h) }, gap = 8;
-            constexpr int n = 7;
+            constexpr int n = 8;
             int total = gap * (n - 1);
             for (int w : ws) total += w;
             int x = kcViewButton.getX() - 10 - total;   // zarovnane vpravo, pred ozubenym kolieskom
@@ -843,7 +844,7 @@ void MainComponent::setCommander (bool on)
     if (on) { commander->start(); startlog::mark ("Commander zobrazený"); } else commander->saveState();
     commander->setVisible (on);
     kcViewButton.setVisible (on);
-    for (auto* b : std::initializer_list<Component*> { &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setVisible (on);
+    for (auto* b : std::initializer_list<Component*> { &kcFindButton, &kcFtpButton, &kcNetButton, &kcWifiButton, &kcDiskButton, &kcSwapButton, &kcCmdButton, &kcShellButton }) b->setVisible (on);
     resized();
     repaint();
     if (on) commander->focusActive();

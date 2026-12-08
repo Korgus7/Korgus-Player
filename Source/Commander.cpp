@@ -193,9 +193,22 @@ void CmdPanel::selectTab (int i)
     repaint();
 }
 
+void CmdPanel::setResults (const File& root, const Array<File>& files)
+{
+    if (! root.isDirectory()) return;
+    setFolder (root);
+    results = true;
+    found = files;
+    flat = false;
+    marked.clear();
+    cursor = 0; top = 0;
+    reload();
+    setCursor (entries.size() > 1 ? 1 : 0);
+}
+
 void CmdPanel::toggleFlat()
 {
-    if (isVirtual()) return;
+    if (isVirtual() || results) return;
     flat = ! flat;
     marked.clear();
     reload();
@@ -208,7 +221,7 @@ bool CmdPanel::quickSearch (const String& text, int from, int dir)
     {
         const int i = ((from + c * dir) % n + n) % n;
         const auto& nm = entries[(size_t) i].name;
-        const String shown = flat ? nm.fromLastOccurrenceOf ("\\", false, false) : nm;
+        const String shown = listed() ? nm.fromLastOccurrenceOf ("\\", false, false) : nm;
         if (! entries[(size_t) i].up && shown.startsWithIgnoreCase (text))
         {
             qsearch = text;
@@ -366,7 +379,9 @@ void CmdPanel::setFolder (const File& f, const File& select)
 {
     if (! f.isDirectory()) return;
     renameEd.reset();
-    const bool wasRemote = ftp != nullptr || arc != File() || net;
+    const bool wasRemote = ftp != nullptr || arc != File() || net || results;
+    results = false;
+    found.clear();
     net = false;
     netIp = {};
     if (ftp != nullptr && ! ftp->isMtp()) { keep = ftp; keepDir = rdir; }
@@ -458,6 +473,7 @@ void CmdPanel::setFilter (const String& f)
 void CmdPanel::setRemote (std::shared_ptr<FtpSession> s, const String& dir, const String& selectName)
 {
     renameEd.reset();
+    if (results) { results = false; found.clear(); marked.clear(); }
     const String d = dir.isEmpty() ? String ("/") : dir;
     if (s != ftp || d != rdir) { marked.clear(); cursor = 0; top = 0; }
     ftp = std::move (s);
@@ -485,6 +501,7 @@ String CmdPanel::displayPathRaw() const
         return t;
     }
     if (arc != File()) return arc.getFullPathName() + (adir.isEmpty() ? String() : "\\" + adir.replaceCharacter ('/', '\\'));
+    if (results) return tr ("Výsledky hľadania: ") + String (found.size()) + "   " + folder.getFullPathName();
     if (flat && ftp == nullptr) return folder.getFullPathName() + tr ("   (všetky súbory z podpriečinkov – Ctrl+B)");
     return ftp != nullptr ? ftp->displayPrefix() + rdir : folder.getFullPathName();
 }
@@ -492,6 +509,7 @@ String CmdPanel::displayPathRaw() const
 void CmdPanel::setArchive (const File& a, const String& dir, const String& selectName)
 {
     renameEd.reset();
+    if (results) { results = false; found.clear(); marked.clear(); }
     if (a != arc || dir != adir) { marked.clear(); cursor = 0; top = 0; }
     const bool load = a != arc;
     if (ftp != nullptr) { keep = ftp; keepDir = rdir; ftp.reset(); }
@@ -610,6 +628,7 @@ void CmdPanel::fillRemote (const std::vector<FtpEntry>& v)
 void CmdPanel::setNet (const String& hostIp)
 {
     renameEd.reset();
+    if (results) { results = false; found.clear(); marked.clear(); }
     if (ftp != nullptr) { keep = ftp; keepDir = rdir; ftp.reset(); rdir = {}; }
     arc = File();
     adir = {};
@@ -735,7 +754,7 @@ void CmdPanel::reload()
     }
     const String curName = cursor >= 0 && cursor < (int) entries.size() ? entries[(size_t) cursor].name : String();
     entries.clear();
-    if (folder.getParentDirectory() != folder)
+    if (folder.getParentDirectory() != folder || results)
     {
         Entry up;
         up.file = folder.getParentDirectory();
@@ -743,6 +762,28 @@ void CmdPanel::reload()
         up.dir = up.up = true;
         entries.push_back (up);
     }
+    if (results)
+    {
+        for (auto& f : found)
+        {
+            if (! f.exists()) continue;
+            Entry en;
+            en.file = f;
+            en.dir = f.isDirectory();
+            en.name = f.isAChildOf (folder) ? f.getRelativePathFrom (folder) : f.getFullPathName();
+            en.mod = f.getLastModificationTime();
+            if (owner.showAttrCol) en.attrs = winshell::getAttributes (f);
+            if (en.dir) en.colour = kindColour (Kind::Folder);
+            else
+            {
+                en.ext = f.getFileExtension().fromFirstOccurrenceOf (".", false, false);
+                en.size = f.getSize();
+                en.colour = kindColour (kindOf (f));
+            }
+            entries.push_back (en);
+        }
+    }
+    else
     for (const auto& e : RangedDirectoryIterator (folder, flat, "*", flat ? File::findFiles : File::findFilesAndDirectories))
     {
         if (flat && entries.size() > 50000) break;
@@ -804,7 +845,7 @@ void CmdPanel::sortEntries()
 void CmdPanel::poll()
 {
     refreshDrives();
-    if (renameEd != nullptr || ftp != nullptr || arc != File() || net) return;
+    if (renameEd != nullptr || ftp != nullptr || arc != File() || net || results) return;
     if (! folder.isDirectory())
     {
         File f = folder;
@@ -970,6 +1011,7 @@ void CmdPanel::goUp()
         setRemote (ftp, FtpSession::parent (rdir), rdir.trimCharactersAtEnd ("/").fromLastOccurrenceOf ("/", false, false));
         return;
     }
+    if (results) { const File cur = currentFile(); setFolder (folder, cur.getParentDirectory() == folder ? cur : File()); return; }
     if (folder.getParentDirectory() == folder) return;
     const File prev = folder;
     setFolder (folder.getParentDirectory(), prev);
@@ -1028,12 +1070,12 @@ void CmdPanel::renameInPlace()
     if (thumbs) { n = row.removeFromBottom (24).withTrimmedLeft (-14); x = n.withLeft (n.getRight()); }
     renameEd = std::make_unique<TextEditor>();
     renameEd->setFont (FontOptions (owner.fontSize));
-    renameEd->setText (flat ? e.file.getFileName() : e.name, false);
+    renameEd->setText (listed() ? e.file.getFileName() : e.name, false);
     renameEd->setBounds (n.withRight (x.getRight()).withTrimmedLeft (18).expanded (0, 1));
     addAndMakeVisible (*renameEd);
     renameEd->setSelectAllWhenFocused (false);
     renameEd->grabKeyboardFocus();
-    const String rn = flat ? e.file.getFileName() : e.name;
+    const String rn = listed() ? e.file.getFileName() : e.name;
     const int dot = e.dir ? -1 : rn.lastIndexOfChar ('.');
     const Range<int> sel { 0, dot > 0 ? dot : rn.length() };   // ako v TC: len názov, prípona ostane
     renameEd->setHighlightedRegion (sel);
@@ -1080,6 +1122,7 @@ void CmdPanel::renameInPlace()
             return;
         }
         sp->owner.pushUndo ({ { f, dest } });
+        if (sp->results) { const int fi = sp->found.indexOf (f); if (fi >= 0) sp->found.set (fi, dest); }
         if (sp->marked.erase (f.getFileName())) sp->marked.insert (newName);
         sp->reload();
         sp->selectFile (dest);

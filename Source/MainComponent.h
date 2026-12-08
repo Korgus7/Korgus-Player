@@ -135,6 +135,7 @@ private:
                copyPathButton { Icon::Copy, tr ("Kopírovať cestu (Ctrl+Shift+C)") };
     // Korgus Commander (KC): tlačidlo vľavo hore prepína celé okno
     ModeSwitch modeButton;      // prepínač Player | Commander
+    IconButton kcFindButton { Icon::Search, tr ("Hľadať súbory (Alt+F7)") };
     ModeButton kcFtpButton;
     IconButton kcNetButton  { Icon::Net,   tr ("Sieť – zariadenia a kamery (druhý klik vráti priečinok)") };
     IconButton kcWifiButton { Icon::Phone, tr ("Prenos z mobilu cez Wi-Fi") };

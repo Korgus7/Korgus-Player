@@ -1670,71 +1670,766 @@ void Commander::compareFiles()
     (*next) (0);
 }
 
-// ---------------------------------------------------------------- hľadanie (Alt+F7)
+// ---------------------------------------------------------------- hľadanie (Alt+F7) – okno ako v TC
+
+namespace
+{
+    // čo hľadať (kópia ide do vlákna)
+    struct FindSpec
+    {
+        StringArray roots;
+        StringArray masks, excludes, excludeDirs;      // zástupné znaky; vylúčené za „|“, priečinky končia „\“
+        bool nameRegex = false;
+        String nameRx;
+        int depth = -1;                                 // -1 všade, 0 len tento priečinok, n úrovní
+        bool textOn = false, whole = false, caseSens = false, textRegex = false, notContaining = false;
+        bool ansi = true, utf8 = true, utf16 = false;
+        String text;
+        bool dateOn = false; Time from, to;             // vrátane celého dňa „do“
+        bool ageOn = false; int64 ageMs = 0;
+        bool sizeOn = false; int sizeOp = 0; double sizeVal = 0; int64 sizeUnit = 1;   // 0 =, 1 <, 2 >
+        int kind = 0;                                   // 0 súbory aj priečinky, 1 len súbory, 2 len priečinky
+        int attr[4] = { 0, 0, 0, 0 };                   // r h s a: 0 nezáleží, 1 áno, 2 nie
+    };
+
+    // Windows-1250 (ANSI pre slovenčinu), znaky 0x80–0xFF
+    const juce_wchar cp1250[128] = {
+        0x20ac, 0xfffd, 0x201a, 0xfffd, 0x201e, 0x2026, 0x2020, 0x2021, 0xfffd, 0x2030, 0x0160, 0x2039, 0x015a, 0x0164, 0x017d, 0x0179,
+        0xfffd, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0xfffd, 0x2122, 0x0161, 0x203a, 0x015b, 0x0165, 0x017e, 0x017a,
+        0x00a0, 0x02c7, 0x02d8, 0x0141, 0x00a4, 0x0104, 0x00a6, 0x00a7, 0x00a8, 0x00a9, 0x015e, 0x00ab, 0x00ac, 0x00ad, 0x00ae, 0x017b,
+        0x00b0, 0x00b1, 0x02db, 0x0142, 0x00b4, 0x00b5, 0x00b6, 0x00b7, 0x00b8, 0x0105, 0x015f, 0x00bb, 0x013d, 0x02dd, 0x013e, 0x017c,
+        0x0154, 0x00c1, 0x00c2, 0x0102, 0x00c4, 0x0139, 0x0106, 0x00c7, 0x010c, 0x00c9, 0x0118, 0x00cb, 0x011a, 0x00cd, 0x00ce, 0x010e,
+        0x0110, 0x0143, 0x0147, 0x00d3, 0x00d4, 0x0150, 0x00d6, 0x00d7, 0x0158, 0x016e, 0x00da, 0x0170, 0x00dc, 0x00dd, 0x0162, 0x00df,
+        0x0155, 0x00e1, 0x00e2, 0x0103, 0x00e4, 0x013a, 0x0107, 0x00e7, 0x010d, 0x00e9, 0x0119, 0x00eb, 0x011b, 0x00ed, 0x00ee, 0x010f,
+        0x0111, 0x0144, 0x0148, 0x00f3, 0x00f4, 0x0151, 0x00f6, 0x00f7, 0x0159, 0x016f, 0x00fa, 0x0171, 0x00fc, 0x00fd, 0x0163, 0x02d9 };
+
+    using U32 = std::vector<juce_wchar>;
+
+    void decodeAnsi (const uint8* p, size_t n, U32& out)
+    {
+        out.resize (n);
+        for (size_t i = 0; i < n; ++i) out[i] = p[i] < 0x80 ? (juce_wchar) p[i] : cp1250[p[i] - 0x80];
+    }
+
+    void decodeUtf8 (const uint8* p, size_t n, U32& out)   // chybné bajty → U+FFFD (binárne súbory)
+    {
+        out.clear();
+        out.reserve (n);
+        for (size_t i = 0; i < n;)
+        {
+            const uint8 c = p[i];
+            int len = c < 0x80 ? 1 : ((c >> 5) == 6 ? 2 : ((c >> 4) == 14 ? 3 : ((c >> 3) == 30 ? 4 : 0)));
+            juce_wchar v = len == 1 ? c : (len == 2 ? (c & 0x1f) : (len == 3 ? (c & 0x0f) : (c & 0x07)));
+            bool ok = len > 0 && i + (size_t) len <= n;
+            for (int k = 1; ok && k < len; ++k)
+            {
+                if ((p[i + (size_t) k] & 0xc0) != 0x80) ok = false;
+                else v = (v << 6) | (p[i + (size_t) k] & 0x3f);
+            }
+            if (! ok) { out.push_back (0xfffd); ++i; continue; }
+            out.push_back (v);
+            i += (size_t) len;
+        }
+    }
+
+    void decodeUtf16 (const uint8* p, size_t n, U32& out)
+    {
+        out.resize (n / 2);
+        for (size_t i = 0; i + 1 < n; i += 2) out[i / 2] = (juce_wchar) (p[i] | (p[i + 1] << 8));
+    }
+
+    // malé písmená aj bez nastaveného jazyka (towlower v „C“ zmení len A–Z): latinka s diakritikou, grécka, azbuka
+    juce_wchar lower (juce_wchar c)
+    {
+        if (c < 0x80) return (c >= 'A' && c <= 'Z') ? c + 32 : c;
+        if ((c >= 0xc0 && c <= 0xde && c != 0xd7) || (c >= 0x391 && c <= 0x3ab) || (c >= 0x410 && c <= 0x42f)) return c + 32;
+        if (c >= 0x400 && c <= 0x40f) return c + 80;
+        if (c >= 0x100 && c <= 0x17f)
+        {
+            if (c == 0x130 || c == 0x131 || c == 0x138 || c == 0x149 || c == 0x17f) return c;
+            const bool oddUpper = (c >= 0x139 && c <= 0x148) || (c >= 0x179 && c <= 0x17e);
+            return ((c & 1) == (oddUpper ? 1u : 0u)) ? c + 1 : c;
+        }
+        return CharacterFunctions::toLowerCase (c);
+    }
+
+    bool isWordChar (juce_wchar c) { return CharacterFunctions::isLetterOrDigit (c) || c == '_'; }
+
+    struct TextMatcher
+    {
+        U32 pat;                     // pri nerozlišovaní veľkosti malými písmenami
+        bool whole = false, caseSens = false, regex = false;
+        std::unique_ptr<std::wregex> rx;
+
+        bool init (const FindSpec& s, String& err)
+        {
+            whole = s.whole; caseSens = s.caseSens; regex = s.textRegex;
+            if (regex)
+            {
+                try
+                {
+                    std::wstring p (s.text.toWideCharPointer());
+                    if (whole) p = L"\\b(?:" + p + L")\\b";
+                    rx = std::make_unique<std::wregex> (p, caseSens ? std::regex::ECMAScript : (std::regex::ECMAScript | std::regex::icase));
+                }
+                catch (...) { err = tr ("Chybný regulárny výraz"); return false; }
+                return true;
+            }
+            for (auto t = s.text.getCharPointer(); ! t.isEmpty(); ++t)
+                pat.push_back (caseSens ? *t : lower (*t));
+            return ! pat.empty();
+        }
+
+        bool find (U32& txt) const
+        {
+            if (regex)
+            {
+                std::wstring w;
+                w.reserve (txt.size());
+                for (auto c : txt) w.push_back (c > 0xffff && sizeof (wchar_t) == 2 ? (wchar_t) 0xfffd : (wchar_t) c);
+                return std::regex_search (w, *rx);
+            }
+            if (! caseSens) for (auto& c : txt) c = lower (c);
+            auto it = txt.begin();
+            for (;;)
+            {
+                it = std::search (it, txt.end(), pat.begin(), pat.end());
+                if (it == txt.end()) return false;
+                if (! whole) return true;
+                const bool l = it == txt.begin() || ! isWordChar (*(it - 1));
+                const auto e = it + (std::ptrdiff_t) pat.size();
+                const bool r = e == txt.end() || ! isWordChar (*e);
+                if (l && r) return true;
+                ++it;
+            }
+        }
+    };
+
+    // obsahuje súbor text? (po kúskoch, s presahom, v zapnutých kódovaniach)
+    bool fileHasText (const File& f, const FindSpec& s, const TextMatcher& m, TaskJob& j)
+    {
+        FileInputStream in (f);
+        if (! in.openedOk()) return false;
+        constexpr size_t chunk = 4 * 1024 * 1024, overlap = 64 * 1024;
+        HeapBlock<uint8> buf (chunk + overlap);
+        size_t keep = 0;
+        U32 txt;
+        while (! j.cancelled)
+        {
+            const int got = in.read (buf.get() + keep, (int) chunk);
+            if (got <= 0) break;
+            const size_t n = keep + (size_t) got;
+            const bool last = in.isExhausted();
+            if (s.ansi) { decodeAnsi (buf.get(), n, txt); if (m.find (txt)) return true; }
+            if (s.utf8) { decodeUtf8 (buf.get(), n, txt); if (m.find (txt)) return true; }
+            if (s.utf16)
+            {
+                decodeUtf16 (buf.get(), n, txt); if (m.find (txt)) return true;
+                if (n > 1) { decodeUtf16 (buf.get() + 1, n - 1, txt); if (m.find (txt)) return true; }   // nepárny začiatok
+            }
+            if (last) break;
+            keep = jmin (overlap, n);
+            std::memmove (buf.get(), buf.get() + (n - keep), keep);
+        }
+        return false;
+    }
+
+    bool parseDate (const String& t, bool endOfDay, Time& out)
+    {
+        auto p = StringArray::fromTokens (t.trim(), ".-/ ", {});
+        p.removeEmptyStrings();
+        if (p.size() != 3) return false;
+        int d = p[0].getIntValue(), mo = p[1].getIntValue(), y = p[2].getIntValue();
+        if (p[0].length() == 4) std::swap (d, y);   // 2026-12-08
+        if (y < 100) y += 2000;
+        if (d < 1 || d > 31 || mo < 1 || mo > 12 || y < 1970) return false;
+        out = endOfDay ? Time (y, mo - 1, d, 23, 59, 59, 999) : Time (y, mo - 1, d, 0, 0);
+        return true;
+    }
+
+    // záložka (Všeobecné / Rozšírené)
+    class TabBtn : public Button
+    {
+    public:
+        TabBtn() : Button ({}) { setWantsKeyboardFocus (false); }
+        bool on = false;
+        void paintButton (Graphics& g, bool over, bool) override
+        {
+            auto r = getLocalBounds().toFloat();
+            if (on || over) { g.setColour (on ? col::panelHi : col::panelHi.withAlpha (0.5f)); g.fillRoundedRectangle (r, 3.0f); }
+            if (on) { g.setColour (col::accent); g.fillRect (r.removeFromBottom (2.0f)); }
+            g.setColour (col::text);
+            g.setFont (FontOptions (13.0f));
+            g.drawText (getButtonText(), getLocalBounds(), Justification::centred, true);
+        }
+    };
+
+    class FindWindow : public Component
+    {
+    public:
+        FindWindow (PropertiesFile& s, const String& startDir, Array<File> drv) : settings (s), drives (std::move (drv))
+        {
+            setOpaque (false);
+            setWantsKeyboardFocus (true);
+            tabGen.setButtonText (tr ("Všeobecné"));
+            tabAdv.setButtonText (tr ("Rozšírené"));
+            tabGen.onClick = [this] { setTab (0); };
+            tabAdv.onClick = [this] { setTab (1); };
+            addAndMakeVisible (tabGen);
+            addAndMakeVisible (tabAdv);
+
+            for (auto* c : { &exprBox, &textBox })
+            {
+                c->setEditableText (true);
+                general.add (c);
+            }
+            exprBox.addItemList (StringArray::fromLines (settings.getValue ("kcFindHist")), 1);
+            textBox.addItemList (StringArray::fromLines (settings.getValue ("kcFindTextHist")), 1);
+            exprBox.setText (exprBox.getNumItems() > 0 ? exprBox.getItemText (0) : String ("*"), dontSendNotification);
+            textBox.setText (textBox.getNumItems() > 0 ? textBox.getItemText (0) : String(), dontSendNotification);
+            dirEd.setText (startDir, false);
+            general.add (&dirEd);
+            browseB.setButtonText (">>");
+            browseB.setTooltip (tr ("Vybrať priečinok"));
+            browseB.onClick = [this] { browse(); };
+            drivesB.setButtonText (tr ("Disky"));
+            drivesB.onClick = [this] { drivesMenu(); };
+            general.add (&browseB); general.add (&drivesB);
+            depthBox.addItem (tr ("Všade, neobmedzená hĺbka"), 1);
+            depthBox.addItem (tr ("Len tento priečinok"), 2);
+            for (int i = 1; i <= 9; ++i) depthBox.addItem (String (i) + (i == 1 ? tr (" úroveň") : (i <= 4 ? tr (" úrovne") : tr (" úrovní"))), i + 2);
+            depthBox.setSelectedId (jlimit (1, 11, settings.getIntValue ("kcFindDepth", 1)), dontSendNotification);
+            general.add (&depthBox);
+            struct T { ToggleButton* t; const char* text; const char* key; bool def; };
+            const T toggles[] = { { &regexT, "RegEx", "kcFindRx", false }, { &textT, "Hľadať text:", "kcFindTextOn", false },
+                                  { &wholeT, "Len celé slová", "kcFindWhole", false }, { &caseT, "Rozlišovať malé/veľké", "kcFindCase", false },
+                                  { &txtRxT, "RegEx (text)", "kcFindTextRx", false }, { &ansiT, "ANSI (Windows)", "kcFindAnsi", true },
+                                  { &utf8T, "UTF-8", "kcFindUtf8", true }, { &utf16T, "UTF-16", "kcFindUtf16", false },
+                                  { &notT, "Hľadať súbory, ktoré text neobsahujú", "kcFindNot", false } };
+            for (auto& x : toggles)
+            {
+                x.t->setButtonText (tr (x.text));
+                x.t->setToggleState (settings.getBoolValue (x.key, x.def), dontSendNotification);
+                x.t->setWantsKeyboardFocus (false);
+                x.t->onClick = [this] { updateEnabled(); };
+                general.add (x.t);
+            }
+
+            // Rozšírené
+            dateT.setButtonText (tr ("Dátum od:"));
+            ageT.setButtonText (tr ("Nie starší ako:"));
+            sizeT.setButtonText (tr ("Veľkosť:"));
+            for (auto* t : { &dateT, &ageT, &sizeT }) { t->setWantsKeyboardFocus (false); t->onClick = [this] { updateEnabled(); }; advanced.add (t); }
+            fromEd.setText (Time::getCurrentTime().formatted ("%d.%m.%Y"), false);
+            toEd.setText (Time::getCurrentTime().formatted ("%d.%m.%Y"), false);
+            ageEd.setText ("1", false);
+            ageEd.setInputRestrictions (6, "0123456789");
+            sizeEd.setText ("1", false);
+            sizeEd.setInputRestrictions (12, "0123456789.,");
+            for (auto* e : { &fromEd, &toEd, &ageEd, &sizeEd }) advanced.add (e);
+            ageUnit.addItemList ({ tr ("minút"), tr ("hodín"), tr ("dní"), tr ("týždňov"), tr ("mesiacov"), tr ("rokov") }, 1);
+            ageUnit.setSelectedId (3, dontSendNotification);
+            sizeOp.addItemList ({ "=", "<", ">" }, 1);
+            sizeOp.setSelectedId (3, dontSendNotification);
+            sizeUnit.addItemList ({ "B", "kB", "MB", "GB" }, 1);
+            sizeUnit.setSelectedId (3, dontSendNotification);
+            kindBox.addItemList ({ tr ("Súbory aj priečinky"), tr ("Len súbory"), tr ("Len priečinky") }, 1);
+            kindBox.setSelectedId (1, dontSendNotification);
+            for (auto* c : { &ageUnit, &sizeOp, &sizeUnit, &kindBox }) advanced.add (c);
+            for (auto* c : attrBox)
+            {
+                c->addItemList ({ tr ("nezáleží"), tr ("áno"), tr ("nie") }, 1);
+                c->setSelectedId (1, dontSendNotification);
+                advanced.add (c);
+            }
+
+            for (auto* c : general) addAndMakeVisible (c);
+            for (auto* c : advanced) addChildComponent (c);
+            for (auto* e : { &dirEd, &fromEd, &toEd, &ageEd, &sizeEd })
+            {
+                e->setFont (FontOptions (13.0f));
+                e->onReturnKey = [this] { start(); };
+                e->onEscapeKey = [this] { if (onClose) onClose(); };
+            }
+
+            startB.setButtonText (tr ("Štart"));
+            startB.onClick = [this] { start(); };
+            cancelB.setButtonText (tr ("Zrušiť"));
+            cancelB.onClick = [this] { if (onClose) onClose(); };
+            helpB.setButtonText ("?");
+            helpB.onClick = [this] { showHelp(); };
+            closeX.onClick = [this] { if (onClose) onClose(); };
+            for (auto* b : { (Component*) &startB, (Component*) &cancelB, (Component*) &helpB, (Component*) &closeX })
+            {
+                b->setWantsKeyboardFocus (false);
+                addAndMakeVisible (b);
+            }
+            updateEnabled();
+        }
+
+        std::function<void()> onClose;
+        std::function<void (const FindSpec&)> onStart;
+
+        juce::Rectangle<int> card() const { return getLocalBounds().reduced (kcPopupM); }
+
+        void paint (Graphics& g) override
+        {
+            kcPaintPopup (g, card());
+            g.setColour (col::text);
+            g.setFont (FontOptions (14.0f));
+            g.drawText (tr ("Hľadanie súborov"), card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+            g.setColour (col::line);
+            g.drawHorizontalLine (tabGen.getBottom(), (float) card().getX() + 12, (float) startB.getX() - 12);
+            g.setFont (FontOptions (13.0f));
+            for (auto& h : labels)
+                if (h.tab == tab)
+                {
+                    g.setColour (h.enabler == nullptr || h.enabler->getToggleState() ? col::text : col::textDim);
+                    g.drawText (h.text, h.r, Justification::centredLeft, true);
+                }
+        }
+
+        void resized() override
+        {
+            labels.clear();
+            closeX.setBounds (card().getRight() - 32, card().getY() + 4, 28, 28);
+            auto r = card().reduced (14).withTrimmedTop (26);
+            auto side = r.removeFromRight (110);
+            r.removeFromRight (14);
+            side.removeFromTop (30);
+            startB.setBounds (side.removeFromTop (28)); side.removeFromTop (8);
+            cancelB.setBounds (side.removeFromTop (28)); side.removeFromTop (8);
+            helpB.setBounds (side.removeFromTop (28).removeFromLeft (28));
+
+            auto tabs = r.removeFromTop (28);
+            tabGen.setBounds (tabs.removeFromLeft (110));
+            tabs.removeFromLeft (4);
+            tabAdv.setBounds (tabs.removeFromLeft (110));
+            r.removeFromTop (12);
+            const int lw = 120, rh = 26, gap = 8;
+            auto row = [&] (juce::Rectangle<int>& a) { auto x = a.removeFromTop (rh); a.removeFromTop (gap); return x; };
+            auto lab = [this] (juce::Rectangle<int>& x, int w, const char* t, int tb, ToggleButton* en = nullptr)
+            {
+                labels.push_back ({ x.removeFromLeft (w), tr (t), tb, en });
+            };
+
+            {   // Všeobecné
+                auto a = r;
+                auto x = row (a); lab (x, lw, "Hľadať výraz:", 0); exprBox.setBounds (x);
+                x = row (a); lab (x, lw, "Hľadať tu:", 0);
+                drivesB.setBounds (x.removeFromRight (70)); x.removeFromRight (4);
+                browseB.setBounds (x.removeFromRight (34)); x.removeFromRight (4);
+                dirEd.setBounds (x);
+                x = row (a);
+                regexT.setBounds (x.removeFromLeft (lw));
+                depthBox.setBounds (x.removeFromRight (230)); x.removeFromRight (6);
+                lab (x, x.getWidth(), "Hľadať v podpriečinkoch:", 0);
+                labels.back().r = labels.back().r.withTrimmedLeft (jmax (0, labels.back().r.getWidth() - 170));
+                a.removeFromTop (6);
+                x = row (a); textT.setBounds (x.removeFromLeft (lw)); textBox.setBounds (x);
+                auto opts = row (a).withTrimmedLeft (lw);
+                const int cw = opts.getWidth() / 3;
+                wholeT.setBounds (opts.removeFromLeft (cw)); caseT.setBounds (opts.removeFromLeft (cw)); txtRxT.setBounds (opts);
+                opts = row (a).withTrimmedLeft (lw);
+                ansiT.setBounds (opts.removeFromLeft (cw)); utf8T.setBounds (opts.removeFromLeft (cw)); utf16T.setBounds (opts);
+                notT.setBounds (row (a).withTrimmedLeft (lw));
+            }
+            {   // Rozšírené
+                auto a = r;
+                auto x = row (a);
+                dateT.setBounds (x.removeFromLeft (lw + 20));
+                fromEd.setBounds (x.removeFromLeft (110)); x.removeFromLeft (8);
+                lab (x, 28, "do:", 1, &dateT);
+                toEd.setBounds (x.removeFromLeft (110));
+                x = row (a);
+                ageT.setBounds (x.removeFromLeft (lw + 20));
+                ageEd.setBounds (x.removeFromLeft (70)); x.removeFromLeft (8);
+                ageUnit.setBounds (x.removeFromLeft (150));
+                x = row (a);
+                sizeT.setBounds (x.removeFromLeft (lw + 20));
+                sizeOp.setBounds (x.removeFromLeft (56)); x.removeFromLeft (8);
+                sizeEd.setBounds (x.removeFromLeft (100)); x.removeFromLeft (8);
+                sizeUnit.setBounds (x.removeFromLeft (80));
+                a.removeFromTop (6);
+                x = row (a);
+                lab (x, lw + 20, "Hľadať:", 1);
+                kindBox.setBounds (x.removeFromLeft (220));
+                a.removeFromTop (6);
+                const char* an[] = { "Len na čítanie:", "Skrytý:", "Systémový:", "Archív:" };
+                for (int i = 0; i < 4; i += 2)
+                {
+                    x = row (a);
+                    auto l = x.removeFromLeft (x.getWidth() / 2);
+                    lab (l, lw + 20, an[i], 1); attrBox[i]->setBounds (l.removeFromLeft (130));
+                    lab (x, 100, an[i + 1], 1); attrBox[i + 1]->setBounds (x.removeFromLeft (130));
+                }
+            }
+        }
+
+        bool keyPressed (const KeyPress& k) override
+        {
+            if (k.isKeyCode (KeyPress::escapeKey)) { if (onClose) onClose(); return true; }
+            if (k.isKeyCode (KeyPress::returnKey)) { start(); return true; }
+            if (k.isKeyCode (KeyPress::tabKey) && k.getModifiers().isCtrlDown()) { setTab (1 - tab); return true; }
+            return false;
+        }
+        void visibilityChanged() override
+        {
+            if (! isShowing()) return;
+            Component::SafePointer<FindWindow> sp (this);
+            MessageManager::callAsync ([sp] { if (sp != nullptr) sp->exprBox.showEditor(); });
+        }
+
+    private:
+        PropertiesFile& settings;
+        Array<File> drives;
+        int tab = 0;
+        TabBtn tabGen, tabAdv;
+        ComboBox exprBox, textBox, depthBox;
+        TextEditor dirEd;
+        TcButton browseB, drivesB;
+        ToggleButton regexT, textT, wholeT, caseT, txtRxT, ansiT, utf8T, utf16T, notT;
+        ToggleButton dateT, ageT, sizeT;
+        TextEditor fromEd, toEd, ageEd, sizeEd;
+        ComboBox ageUnit, sizeOp, sizeUnit, kindBox, attrR, attrH, attrS, attrA;
+        ComboBox* attrBox[4] = { &attrR, &attrH, &attrS, &attrA };
+        Array<Component*> general, advanced;
+        TcButton startB { true }, cancelB, helpB;
+        CloseX closeX;
+        struct Lab { juce::Rectangle<int> r; String text; int tab; ToggleButton* enabler; };
+        std::vector<Lab> labels;
+        std::unique_ptr<FileChooser> chooser;
+
+        void setTab (int t)
+        {
+            tab = t;
+            tabGen.on = t == 0; tabAdv.on = t == 1;
+            for (auto* c : general) c->setVisible (t == 0);
+            for (auto* c : advanced) c->setVisible (t == 1);
+            tabGen.repaint(); tabAdv.repaint();
+            repaint();
+        }
+
+        void updateEnabled()
+        {
+            const bool tOn = textT.getToggleState();
+            textBox.setEnabled (tOn);
+            for (auto* t : { &wholeT, &caseT, &txtRxT, &ansiT, &utf8T, &utf16T, &notT }) t->setEnabled (tOn);
+            fromEd.setEnabled (dateT.getToggleState()); toEd.setEnabled (dateT.getToggleState());
+            ageEd.setEnabled (ageT.getToggleState()); ageUnit.setEnabled (ageT.getToggleState());
+            for (auto* c : { (Component*) &sizeOp, (Component*) &sizeEd, (Component*) &sizeUnit }) c->setEnabled (sizeT.getToggleState());
+            tabGen.on = tab == 0; tabAdv.on = tab == 1;
+            repaint();
+        }
+
+        void browse()
+        {
+            const File cur (dirEd.getText().upToFirstOccurrenceOf (";", false, false).trim());
+            chooser = std::make_unique<FileChooser> (tr ("Vybrať priečinok"), cur.isDirectory() ? cur : File());
+            Component::SafePointer<FindWindow> sp (this);
+            chooser->launchAsync (FileBrowserComponent::openMode | FileBrowserComponent::canSelectDirectories, [sp] (const FileChooser& fc)
+            {
+                if (sp != nullptr && fc.getResult() != File()) sp->dirEd.setText (fc.getResult().getFullPathName(), false);
+            });
+        }
+
+        void drivesMenu()
+        {
+            PopupMenu m;
+            m.addItem (1, tr ("Všetky disky"));
+            m.addSeparator();
+            for (int i = 0; i < drives.size(); ++i) m.addItem (10 + i, drives[i].getFullPathName());
+            Component::SafePointer<FindWindow> sp (this);
+            m.showMenuAsync (PopupMenu::Options().withTargetComponent (&drivesB), [sp] (int r)
+            {
+                if (sp == nullptr || r <= 0) return;
+                if (r == 1)
+                {
+                    StringArray a;
+                    for (auto& d : sp->drives) a.add (d.getFullPathName());
+                    sp->dirEd.setText (a.joinIntoString (";"), false);
+                }
+                else if (r - 10 < sp->drives.size()) sp->dirEd.setText (sp->drives[r - 10].getFullPathName(), false);
+            });
+        }
+
+        static void remember (PropertiesFile& s, const char* key, const String& v)
+        {
+            if (v.isEmpty()) return;
+            auto h = StringArray::fromLines (s.getValue (key));
+            h.removeString (v);
+            h.insert (0, v);
+            h.removeEmptyStrings();
+            while (h.size() > 20) h.remove (h.size() - 1);
+            s.setValue (key, h.joinIntoString ("\n"));
+        }
+
+        void start()
+        {
+            if (! onStart) return;
+            FindSpec s;
+            auto fail = [this] (const String& m, Component* c)
+            {
+                AlertWindow::showMessageBoxAsync (MessageBoxIconType::WarningIcon, tr ("Hľadanie súborov"), m);
+                if (c != nullptr) c->grabKeyboardFocus();
+            };
+            // kde
+            for (auto& d : StringArray::fromTokens (dirEd.getText(), ";", "\""))
+            {
+                const String t = d.trim().unquoted();
+                if (t.isEmpty()) continue;
+                if (! File::isAbsolutePath (t) || ! File (t).isDirectory()) { fail (tr ("Priečinok neexistuje: ") + t, &dirEd); return; }
+                s.roots.add (File (t).getFullPathName());
+            }
+            if (s.roots.isEmpty()) { fail (tr ("Zadaj, kde hľadať."), &dirEd); return; }
+            // výraz: masky oddelené „;“, za „|“ vylúčené (priečinok končí „\“)
+            const String expr = exprBox.getText().trim();
+            s.nameRegex = regexT.getToggleState();
+            if (s.nameRegex)
+            {
+                s.nameRx = expr;
+                try { std::wregex test (std::wstring (expr.toWideCharPointer()), std::regex::ECMAScript | std::regex::icase); }
+                catch (...) { fail (tr ("Chybný regulárny výraz"), &exprBox); return; }
+            }
+            else
+            {
+                const String inc = expr.upToFirstOccurrenceOf ("|", false, false), exc = expr.fromFirstOccurrenceOf ("|", false, false);
+                for (auto& t : StringArray::fromTokens (inc, ";", "\""))
+                {
+                    String m = t.trim().unquoted();
+                    if (m.isEmpty()) continue;
+                    if (! m.containsAnyOf ("*?")) m = "*" + m + "*";
+                    s.masks.add (m);
+                }
+                for (auto& t : StringArray::fromTokens (exc, ";", "\""))
+                {
+                    String m = t.trim().unquoted();
+                    if (m.isEmpty()) continue;
+                    if (m.endsWithChar ('\\')) s.excludeDirs.add (m.dropLastCharacters (1));
+                    else s.excludes.add (m);
+                }
+                if (s.masks.isEmpty()) s.masks.add ("*");
+            }
+            s.depth = depthBox.getSelectedId() <= 1 ? -1 : depthBox.getSelectedId() - 2;
+            // text
+            s.textOn = textT.getToggleState() && textBox.getText().isNotEmpty();
+            s.text = textBox.getText();
+            s.whole = wholeT.getToggleState(); s.caseSens = caseT.getToggleState(); s.textRegex = txtRxT.getToggleState();
+            s.notContaining = notT.getToggleState();
+            s.ansi = ansiT.getToggleState(); s.utf8 = utf8T.getToggleState(); s.utf16 = utf16T.getToggleState();
+            if (s.textOn)
+            {
+                if (! s.ansi && ! s.utf8 && ! s.utf16) { fail (tr ("Zapni aspoň jedno kódovanie (ANSI, UTF-8 alebo UTF-16)."), nullptr); return; }
+                TextMatcher m;
+                String err;
+                if (! m.init (s, err)) { fail (err.isNotEmpty() ? err : tr ("Zadaj text."), &textBox); return; }
+            }
+            // rozšírené
+            s.dateOn = dateT.getToggleState();
+            if (s.dateOn && (! parseDate (fromEd.getText(), false, s.from) || ! parseDate (toEd.getText(), true, s.to)))
+            {
+                setTab (1);
+                fail (tr ("Dátum zadaj ako deň.mesiac.rok, napr. 8.12.2026"), &fromEd);
+                return;
+            }
+            s.ageOn = ageT.getToggleState();
+            {
+                const int64 units[] = { 60000LL, 3600000LL, 86400000LL, 7 * 86400000LL, 30 * 86400000LL, 365 * 86400000LL };
+                s.ageMs = (int64) ageEd.getText().getLargeIntValue() * units[jlimit (0, 5, ageUnit.getSelectedId() - 1)];
+            }
+            s.sizeOn = sizeT.getToggleState();
+            s.sizeOp = sizeOp.getSelectedId() - 1;
+            s.sizeVal = sizeEd.getText().replaceCharacter (',', '.').getDoubleValue();
+            {
+                const int64 units[] = { 1LL, 1024LL, 1024LL * 1024, 1024LL * 1024 * 1024 };
+                s.sizeUnit = units[jlimit (0, 3, sizeUnit.getSelectedId() - 1)];
+            }
+            s.kind = kindBox.getSelectedId() - 1;
+            for (int i = 0; i < 4; ++i) s.attr[i] = attrBox[i]->getSelectedId() - 1;
+
+            // zapamätať
+            remember (settings, "kcFindHist", expr);
+            remember (settings, "kcFindTextHist", textBox.getText());
+            settings.setValue ("kcFindDepth", depthBox.getSelectedId());
+            settings.setValue ("kcFindRx", regexT.getToggleState());
+            settings.setValue ("kcFindTextOn", textT.getToggleState());
+            settings.setValue ("kcFindWhole", s.whole);
+            settings.setValue ("kcFindCase", s.caseSens);
+            settings.setValue ("kcFindTextRx", s.textRegex);
+            settings.setValue ("kcFindAnsi", s.ansi);
+            settings.setValue ("kcFindUtf8", s.utf8);
+            settings.setValue ("kcFindUtf16", s.utf16);
+            settings.setValue ("kcFindNot", s.notContaining);
+            settings.saveIfNeeded();
+            onStart (s);
+        }
+
+        void showHelp()
+        {
+            struct Help : public Component
+            {
+                Help() { setSize (470, 360); }
+                void paint (Graphics& g) override
+                {
+                    g.fillAll (col::panel);
+                    g.setColour (col::text);
+                    g.setFont (FontOptions (13.0f));
+                    g.drawMultiLineText (tr ("Hľadať výraz: masky oddelené bodkočiarkou, napr. *.mp3;*.wav\n"
+                                             "Bez * a ? sa hľadá časť názvu (faktura = *faktura*).\n"
+                                             "Za | sú vylúčené: *.txt | temp* ; priečinok končí \\, napr. | node_modules\\\n"
+                                             "RegEx: výraz je regulárny výraz pre názov.\n\n"
+                                             "Hľadať tu: viac priečinkov oddeľ bodkočiarkou. >> vyberie priečinok, Disky ponúkne disky.\n\n"
+                                             "Hľadať text: hľadá v obsahu súborov v zapnutých kódovaniach. ANSI je slovenské Windows (1250).\n"
+                                             "Hľadať súbory, ktoré text neobsahujú: opačný výsledok.\n\n"
+                                             "Rozšírené: dátum zmeny, vek, veľkosť, atribúty.\n\n"
+                                             "Výsledky sa ukážu v aktívnom paneli. Dajú sa kopírovať, presúvať aj mazať.\n"
+                                             ".. alebo Backspace vráti bežný zoznam. Ctrl+Tab prepína záložky."),
+                                         12, 22, getWidth() - 24);
+                }
+            };
+            CallOutBox::launchAsynchronously (std::make_unique<Help>(), helpB.getScreenBounds(), nullptr);
+        }
+    };
+
+    bool matchesName (const File& f, bool isDir, const FindSpec& s, const std::wregex* rx)
+    {
+        const String n = f.getFileName();
+        if (s.nameRegex) return rx == nullptr || std::regex_search (std::wstring (n.toWideCharPointer()), *rx);
+        bool ok = false;
+        for (auto& m : s.masks) if (n.matchesWildcard (m, true)) { ok = true; break; }
+        if (! ok) return false;
+        for (auto& m : s.excludes) if (n.matchesWildcard (m, true)) return false;
+        if (isDir) for (auto& m : s.excludeDirs) if (n.matchesWildcard (m, true)) return false;
+        return true;
+    }
+
+    bool matchesRest (const File& f, bool isDir, int64 size, Time mod, const FindSpec& s)
+    {
+        if (s.kind == 1 && isDir) return false;
+        if (s.kind == 2 && ! isDir) return false;
+        if (s.dateOn && (mod < s.from || mod > s.to)) return false;
+        if (s.ageOn && (Time::getCurrentTime() - mod).inMilliseconds() > s.ageMs) return false;
+        if (s.sizeOn)
+        {
+            if (isDir) return false;
+            const double v = (double) size / (double) s.sizeUnit;
+            if (s.sizeOp == 0 && std::llround (v) != std::llround (s.sizeVal)) return false;
+            if (s.sizeOp == 1 && ! (v < s.sizeVal)) return false;
+            if (s.sizeOp == 2 && ! (v > s.sizeVal)) return false;
+        }
+        if (s.attr[0] || s.attr[1] || s.attr[2] || s.attr[3])
+        {
+            const int a = winshell::getAttributes (f);
+            if (a < 0) return false;
+            const int bits[] = { 1, 2, 4, 32 };
+            for (int i = 0; i < 4; ++i)
+                if (s.attr[i] != 0 && ((a & bits[i]) != 0) != (s.attr[i] == 1)) return false;
+        }
+        return true;
+    }
+}
 
 void Commander::searchFiles()
 {
     if (busy()) return;
-    if (act->isVirtual()) { message (tr ("Hľadať sa dá na disku."), true); return; }
-    const File dir = act->getFolder();
-    CmdPanel* p = act;
+    const String startDir = act->isVirtual() ? settings.getValue ("kcFindDir", File::getSpecialLocation (File::userHomeDirectory).getFullPathName())
+                                             : act->getFolder().getFullPathName();
+    auto w = std::make_unique<FindWindow> (settings, startDir, act->driveList());
+    auto* win = w.get();
     Component::SafePointer<Commander> sp (this);
-    dialogMulti (tr ("Hľadať súbory"), tr ("Hľadá v ") + dir.getFullPathName() + tr (" a v podpriečinkoch"),
-                 { tr ("Názov (napr. *.mp3;*.wav)"), tr ("Obsahuje text (nepovinné)") }, { "*", "" },
-                 { tr ("Hľadať"), tr ("Zrušiť") }, [sp, dir, p] (int r, StringArray v)
+    win->onClose = [sp] { if (sp != nullptr) sp->closeToolWindow(); };
+    win->onStart = [sp] (const FindSpec& spec)
     {
-        if (sp == nullptr || r != 1) return;
-        StringArray masks;
-        masks.addTokens (v[0].trim().isEmpty() ? String ("*") : v[0], ";,", "\"");
-        masks.trim();
-        masks.removeEmptyStrings();
-        const String text = v[1];
-        sp->startTask (tr ("Hľadám"), [dir, masks, text] (TaskJob& j)
+        if (sp == nullptr) return;
+        sp->closeToolWindow();
+        sp->settings.setValue ("kcFindDir", spec.roots[0]);
+        CmdPanel* p = sp->act;
+        Component::SafePointer<CmdPanel> pp (p);
+        sp->startTask (tr ("Hľadám"), [spec] (TaskJob& j)
         {
-            Array<File> tops;
-            for (const auto& e : RangedDirectoryIterator (dir, false, "*", File::findFilesAndDirectories)) tops.add (e.getFile());
-            auto check = [&] (const File& f)
+            constexpr size_t maxFound = 50000;
+            std::unique_ptr<std::wregex> rx;
+            if (spec.nameRegex && spec.nameRx.isNotEmpty())
             {
-                const auto n = f.getFileName();
-                bool match = false;
-                for (auto& m : masks) if (n.matchesWildcard (m, true)) { match = true; break; }
-                if (! match) return;
-                if (text.isNotEmpty())
+                try { rx = std::make_unique<std::wregex> (std::wstring (spec.nameRx.toWideCharPointer()), std::regex::ECMAScript | std::regex::icase); }
+                catch (...) {}
+            }
+            TextMatcher tm;
+            String err;
+            if (spec.textOn) tm.init (spec, err);
+            auto check = [&] (const File& f, bool isDir, int64 size, Time mod)
+            {
+                if (! matchesName (f, isDir, spec, rx.get())) return;
+                if (! matchesRest (f, isDir, size, mod, spec)) return;
+                if (spec.textOn)
                 {
-                    if (f.isDirectory() || f.getSize() > 50 * 1024 * 1024) return;
-                    if (! f.loadFileAsString().containsIgnoreCase (text)) return;
+                    if (isDir) return;
+                    if (fileHasText (f, spec, tm, j) == spec.notContaining) return;
                 }
                 j.lines.push_back (f.getFullPathName());
             };
-            for (int i = 0; i < tops.size() && ! j.cancelled && j.lines.size() < 5000; ++i)
+            std::function<void (const File&, int)> walk = [&] (const File& dir, int level)
             {
-                check (tops[i]);
-                if (tops[i].isDirectory())
-                    for (const auto& e : RangedDirectoryIterator (tops[i], true, "*", File::findFilesAndDirectories))
+                Array<File> subs;
+                for (const auto& e : RangedDirectoryIterator (dir, false, "*", File::findFilesAndDirectories))
+                {
+                    if (j.cancelled || j.lines.size() >= maxFound) return;
+                    const File f = e.getFile();
+                    const bool isDir = e.isDirectory();
+                    check (f, isDir, isDir ? 0 : e.getFileSize(), e.getModificationTime());
+                    if (isDir && ! f.isSymbolicLink())
                     {
-                        if (j.cancelled || j.lines.size() >= 5000) break;
-                        check (e.getFile());
+                        bool skip = false;
+                        for (auto& m : spec.excludeDirs) if (f.getFileName().matchesWildcard (m, true)) { skip = true; break; }
+                        if (! skip) subs.add (f);
                     }
-                j.progress = (double) (i + 1) / (double) jmax (1, tops.size());
+                }
+                if (spec.depth >= 0 && level >= spec.depth) return;
+                for (auto& d : subs)
+                {
+                    if (j.cancelled || j.lines.size() >= maxFound) return;
+                    walk (d, level + 1);
+                }
+            };
+            for (int r = 0; r < spec.roots.size() && ! j.cancelled; ++r)
+            {
+                const File root (spec.roots[r]);
+                // priebeh podľa priečinkov prvej úrovne
+                Array<File> tops;
+                for (const auto& e : RangedDirectoryIterator (root, false, "*", File::findFilesAndDirectories))
+                {
+                    const File f = e.getFile();
+                    const bool isDir = e.isDirectory();
+                    check (f, isDir, isDir ? 0 : e.getFileSize(), e.getModificationTime());
+                    if (isDir && ! f.isSymbolicLink())
+                    {
+                        bool skip = false;
+                        for (auto& m : spec.excludeDirs) if (f.getFileName().matchesWildcard (m, true)) { skip = true; break; }
+                        if (! skip) tops.add (f);
+                    }
+                    if (j.cancelled || j.lines.size() >= maxFound) break;
+                }
+                if (spec.depth == 0) { j.progress = (double) (r + 1) / spec.roots.size(); continue; }
+                for (int i = 0; i < tops.size() && ! j.cancelled && j.lines.size() < maxFound; ++i)
+                {
+                    walk (tops[i], 1);
+                    j.progress = ((double) r + (double) (i + 1) / (double) jmax (1, tops.size())) / (double) spec.roots.size();
+                }
             }
-        }, [sp, dir, p] (TaskJob& j)
+        }, [sp, pp, spec] (TaskJob& j)
         {
             if (sp == nullptr) return;
-            if (j.lines.empty()) { sp->message (tr ("Nič sa nenašlo.")); return; }
-            StringArray shown;
-            for (auto& l : j.lines) shown.add (File (l).getRelativePathFrom (dir));
-            auto full = j.lines;
-            sp->message ({});
-            sp->showList (tr ("Nájdené: ") + String ((int) full.size()) + (full.size() >= 5000 ? tr (" (prvých 5000)") : String()), shown, {}, nullptr,
-                          [sp, full, p] (int i)
-            {
-                if (sp == nullptr || i < 0 || i >= (int) full.size()) return;
-                const File f (full[(size_t) i]);
-                sp->setActive (*p);
-                p->setFolder (f.getParentDirectory(), f);
-            });
+            if (j.lines.empty()) { sp->message (j.cancelled ? tr ("Zrušené") : tr ("Nič sa nenašlo.")); return; }
+            Array<File> files;
+            for (auto& l : j.lines) files.add (File (l));
+            CmdPanel* target = pp != nullptr ? pp.getComponent() : &sp->activePanel();
+            sp->setActive (*target);
+            target->setResults (File (spec.roots[0]), files);
+            sp->message (tr ("Nájdené: ") + String (files.size()) + (files.size() >= 50000 ? tr (" (prvých 50000)") : String())
+                         + (j.cancelled ? tr (" · zrušené") : String()));
         });
-    });
+    };
+    showToolWindow (std::move (w), 820, 470);
 }
 
 // ---------------------------------------------------------------- porovnanie podľa obsahu

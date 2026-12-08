@@ -5,7 +5,7 @@ namespace kp
 {
 enum class Icon { Left, Right, Fit, Crop, Camera, Close, Prev, Play, Pause, Stop, Next, Repeat, RepeatOne, Shuffle, RotateLeft, RotateRight, Resize, Slideshow, Volume,
                   Up, Filter, Sort, Grid, List, Dual, Menu, Copy, Gear, Net, Phone, Disk, Pencil, Swap, Terminal, Shell,
-                  Folder, Download, Music, Picture, Video, Desktop, Document, Cloud, Places };
+                  Folder, Download, Music, Picture, Video, Desktop, Document, Cloud, Places, Search };
 
 // Ikony kreslené ako cesty (nezávislé od písma)
 inline Path makeIcon (Icon icon, Rectangle<float> r)
@@ -179,6 +179,7 @@ inline Path makeIcon (Icon icon, Rectangle<float> r)
         case Icon::Terminal: RR (0.08f, 0.16f, 0.84f, 0.68f, 0.06f); M (0.22f, 0.36f); L (0.38f, 0.50f); L (0.22f, 0.64f); M (0.46f, 0.66f); L (0.70f, 0.66f); break;
         case Icon::Shell:  M (0.20f, 0.18f); L (0.94f, 0.18f); L (0.80f, 0.82f); L (0.06f, 0.82f); a.closeSubPath();
                            M (0.28f, 0.36f); L (0.46f, 0.50f); L (0.24f, 0.64f); M (0.50f, 0.66f); L (0.68f, 0.66f); break;
+        case Icon::Search: a.addEllipse (x + w * 0.14f, y + h * 0.14f, w * 0.50f, h * 0.50f); M (0.58f, 0.58f); L (0.86f, 0.86f); break;
         case Icon::Swap:   M (0.12f, 0.34f); L (0.84f, 0.34f); M (0.66f, 0.18f); L (0.84f, 0.34f); L (0.66f, 0.50f);
                            M (0.88f, 0.66f); L (0.16f, 0.66f); M (0.34f, 0.50f); L (0.16f, 0.66f); L (0.34f, 0.82f); break;
         case Icon::Pencil: M (0.18f, 0.82f); L (0.24f, 0.60f); L (0.64f, 0.20f); L (0.80f, 0.36f); L (0.40f, 0.76f); a.closeSubPath();
