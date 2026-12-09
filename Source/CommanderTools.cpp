@@ -1864,7 +1864,15 @@ namespace
         }
     };
 
-    class FindWindow : public Component
+    // priebeh hľadania pre okno (vlákno zapisuje, okno číta)
+    struct FindLive
+    {
+        CriticalSection lock;
+        String dir;
+        StringArray found;
+    };
+
+    class FindWindow : public Component, private Timer
     {
     public:
         FindWindow (PropertiesFile& s, const String& startDir, Array<File> drv) : settings (s), drives (std::move (drv))
@@ -1969,6 +1977,23 @@ namespace
 
         std::function<void()> onClose;
         std::function<void (const FindSpec&)> onStart;
+        std::function<void()> onStop;
+
+        // prepne okno na priebeh hľadania
+        void showRunning (std::shared_ptr<FindLive> l)
+        {
+            live = std::move (l);
+            running = true;
+            for (auto* c : general) c->setVisible (false);
+            for (auto* c : advanced) c->setVisible (false);
+            for (auto* c : { (Component*) &tabGen, (Component*) &tabAdv, (Component*) &startB, (Component*) &helpB }) c->setVisible (false);
+            cancelB.setButtonText (tr ("Zastaviť"));
+            cancelB.onClick = [this] { if (onStop) onStop(); };
+            closeX.onClick = [this] { if (onStop) onStop(); };
+            startTimer (150);
+            grabKeyboardFocus();
+            repaint();
+        }
 
         juce::Rectangle<int> card() const { return getLocalBounds().reduced (kcPopupM); }
 
@@ -1978,6 +2003,7 @@ namespace
             g.setColour (col::text);
             g.setFont (FontOptions (14.0f));
             g.drawText (tr ("Hľadanie súborov"), card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+            if (running) { paintRunning (g); return; }
             g.setColour (col::line);
             g.drawHorizontalLine (tabGen.getBottom(), (float) card().getX() + 12, (float) startB.getX() - 12);
             g.setFont (FontOptions (13.0f));
@@ -2006,6 +2032,7 @@ namespace
             tabs.removeFromLeft (4);
             tabAdv.setBounds (tabs.removeFromLeft (110));
             r.removeFromTop (12);
+            runArea = r.withTop (tabs.getY());
             const int lw = 120, rh = 26, gap = 8;
             auto row = [&] (juce::Rectangle<int>& a) { auto x = a.removeFromTop (rh); a.removeFromTop (gap); return x; };
             auto lab = [this] (juce::Rectangle<int>& x, int w, const char* t, int tb, ToggleButton* en = nullptr)
@@ -2068,6 +2095,7 @@ namespace
 
         bool keyPressed (const KeyPress& k) override
         {
+            if (running) { if (k.isKeyCode (KeyPress::escapeKey) && onStop) onStop(); return true; }
             if (k.isKeyCode (KeyPress::escapeKey)) { if (onClose) onClose(); return true; }
             if (k.isKeyCode (KeyPress::returnKey)) { start(); return true; }
             if (k.isKeyCode (KeyPress::tabKey) && k.getModifiers().isCtrlDown()) { setTab (1 - tab); return true; }
@@ -2075,7 +2103,7 @@ namespace
         }
         void visibilityChanged() override
         {
-            if (! isShowing()) return;
+            if (! isShowing() || running) return;
             Component::SafePointer<FindWindow> sp (this);
             MessageManager::callAsync ([sp] { if (sp != nullptr) sp->exprBox.showEditor(); });
         }
@@ -2099,6 +2127,46 @@ namespace
         struct Lab { juce::Rectangle<int> r; String text; int tab; ToggleButton* enabler; };
         std::vector<Lab> labels;
         std::unique_ptr<FileChooser> chooser;
+        bool running = false;
+        std::shared_ptr<FindLive> live;
+        juce::Rectangle<int> runArea;
+        String shownDir;
+        StringArray shownFound;
+        int shownCount = 0;
+
+        void timerCallback() override
+        {
+            if (live == nullptr) return;
+            const ScopedLock sl (live->lock);
+            shownDir = live->dir;
+            shownCount = live->found.size();
+            shownFound.clearQuick();
+            for (int i = jmax (0, shownCount - 200); i < shownCount; ++i) shownFound.add (live->found[i]);
+            repaint();
+        }
+
+        void paintRunning (Graphics& g)
+        {
+            auto r = runArea;
+            g.setFont (FontOptions (15.0f, Font::bold));
+            g.setColour (col::text);
+            const int dots = (int) ((Time::getMillisecondCounter() / 400) % 4);
+            g.drawText (tr ("Hľadám") + String ("...").substring (0, dots), r.removeFromTop (26), Justification::centredLeft, true);
+            g.setFont (FontOptions (13.0f));
+            g.drawText (tr ("Nájdené: ") + String (shownCount), r.removeFromTop (22), Justification::centredLeft, true);
+            g.setColour (col::textDim);
+            g.drawText (shownDir, r.removeFromTop (22), Justification::centredLeft, true);
+            r.removeFromTop (8);
+            g.setColour (col::bg);
+            g.fillRoundedRectangle (r.toFloat(), 3.0f);
+            g.setColour (col::line);
+            g.drawRoundedRectangle (r.toFloat().reduced (0.5f), 3.0f, 1.0f);
+            auto lr = r.reduced (8, 6);
+            const int lh = 19, fit = jmax (1, lr.getHeight() / lh);
+            g.setColour (col::text);
+            for (int i = jmax (0, shownFound.size() - fit); i < shownFound.size(); ++i)
+                g.drawText (shownFound[i], lr.removeFromTop (lh), Justification::centredLeft, true);
+        }
 
         void setTab (int t)
         {
@@ -2341,11 +2409,11 @@ void Commander::searchFiles()
     win->onStart = [sp] (const FindSpec& spec)
     {
         if (sp == nullptr) return;
-        sp->closeToolWindow();
         sp->settings.setValue ("kcFindDir", spec.roots[0]);
         CmdPanel* p = sp->act;
         Component::SafePointer<CmdPanel> pp (p);
-        sp->startTask (tr ("Hľadám"), [spec] (TaskJob& j)
+        auto live = std::make_shared<FindLive>();
+        sp->startTask (tr ("Hľadám"), [spec, live] (TaskJob& j)
         {
             constexpr size_t maxFound = 50000;
             std::unique_ptr<std::wregex> rx;
@@ -2367,9 +2435,12 @@ void Commander::searchFiles()
                     if (fileHasText (f, spec, tm, j) == spec.notContaining) return;
                 }
                 j.lines.push_back (f.getFullPathName());
+                const ScopedLock sl (live->lock);
+                live->found.add (f.getFullPathName());
             };
             std::function<void (const File&, int)> walk = [&] (const File& dir, int level)
             {
+                { const ScopedLock sl (live->lock); live->dir = dir.getFullPathName(); }
                 Array<File> subs;
                 for (const auto& e : RangedDirectoryIterator (dir, false, "*", File::findFilesAndDirectories))
                 {
@@ -2394,6 +2465,7 @@ void Commander::searchFiles()
             for (int r = 0; r < spec.roots.size() && ! j.cancelled; ++r)
             {
                 const File root (spec.roots[r]);
+                { const ScopedLock sl (live->lock); live->dir = root.getFullPathName(); }
                 // priebeh podľa priečinkov prvej úrovne
                 Array<File> tops;
                 for (const auto& e : RangedDirectoryIterator (root, false, "*", File::findFilesAndDirectories))
@@ -2419,6 +2491,7 @@ void Commander::searchFiles()
         }, [sp, pp, spec] (TaskJob& j)
         {
             if (sp == nullptr) return;
+            sp->closeToolWindow();
             if (j.lines.empty()) { sp->message (j.cancelled ? tr ("Zrušené") : tr ("Nič sa nenašlo.")); return; }
             Array<File> files;
             for (auto& l : j.lines) files.add (File (l));
@@ -2428,6 +2501,12 @@ void Commander::searchFiles()
             sp->message (tr ("Nájdené: ") + String (files.size()) + (files.size() >= 50000 ? tr (" (prvých 50000)") : String())
                          + (j.cancelled ? tr (" · zrušené") : String()));
         });
+        if (sp->task == nullptr) { sp->closeToolWindow(); return; }   // iná úloha ešte beží
+        if (auto* fw = dynamic_cast<FindWindow*> (sp->listWin.get()))
+        {
+            fw->onStop = [sp] { if (sp != nullptr && sp->task != nullptr) sp->task->cancel(); };
+            fw->showRunning (live);
+        }
     };
     showToolWindow (std::move (w), 820, 470);
 }
