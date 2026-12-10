@@ -55,6 +55,7 @@ target_sources(KorgusPlayer PRIVATE
     Source/MidiPlayer.cpp
     Source/MidiRender.cpp
     Source/WinImaging.cpp
+    Source/HeifImage.cpp
     Source/VideoView.cpp
     Source/VideoStrip.cpp
     Source/DocViewers.cpp
@@ -116,6 +117,14 @@ endif()
 
 # navod pribaleny k programu (otvori sa z Pomoc -> Navod aj bez internetu)
 juce_add_binary_data(KorgusPlayerData SOURCES Resources/navod.html)
+
+# HEIC / HEIF (iPhone): libheif + libde265 (LGPL) ako DLL zabalené v programe, rozbalia sa za behu.
+# CI ich zostaví cez vcpkg do ext/heif/ (heif.dll, libde265.dll).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ext/heif/heif.dll" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ext/heif/libde265.dll")
+    juce_add_binary_data(KorgusHeifData HEADER_NAME HeifData.h NAMESPACE HeifData SOURCES ext/heif/heif.dll ext/heif/libde265.dll)
+    target_link_libraries(KorgusPlayer PRIVATE KorgusHeifData)
+    target_compile_definitions(KorgusPlayer PRIVATE KP_HAS_HEIF=1)
+endif()
 
 # Ruffle (Flash / SWF, MIT / Apache 2.0) – webova verzia ako ZIP, CI ju stiahne do ext/ruffle-web.zip
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/ext/ruffle-web.zip")

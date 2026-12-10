@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "HeifImage.h"
 #include "MainComponent.h"
 #include "VideoStrip.h"
 #include "StartLog.h"
@@ -298,6 +299,9 @@ public:
                 if (! ok) ++fails;
             };
             const auto dir = File::getSpecialLocation (File::tempDirectory).getChildFile ("korgus-test");
+           #if KP_HAS_HEIF
+            check ("HEIC dekoder (libheif)", kp::heif::available());
+           #endif
             dir.deleteRecursively();
             dir.createDirectory();
             // obrázky s diakritikou v názve

@@ -1,5 +1,6 @@
 #include "ImageLoader.h"
 #include "WinImaging.h"
+#include "HeifImage.h"
 #include "DocViewers.h"
 
 namespace kp::img
@@ -178,6 +179,20 @@ Loaded loadFull (const File& f, int maxSide)
         return r;
     }
 
+    // HEIC / HEIF (iPhone) vlastným dekodérom – nezávisí od rozšírení z Microsoft Store
+    if (heif::isHeif (f))
+    {
+        int w = 0, h = 0;
+        auto im = heif::load (f, maxSide, w, h);
+        if (im.isValid())
+        {
+            r.image = im;
+            r.origW = w;
+            r.origH = h;
+            return r;
+        }
+    }
+
     // Windows: rýchle zmenšené dekódovanie a veľa formátov
     {
         int w = 0, h = 0;
@@ -247,6 +262,13 @@ Image loadThumb (const File& f, int side)
             if (t.isValid() && jmax (t.getWidth(), t.getHeight()) >= side * 3 / 4)
                 return downscale (applyOrientation (t, ex.orientation), side);
         }
+    }
+
+    if (heif::isHeif (f))
+    {
+        int w = 0, h = 0;
+        auto im = heif::load (f, side, w, h);
+        if (im.isValid()) return downscale (im, side);
     }
 
     {

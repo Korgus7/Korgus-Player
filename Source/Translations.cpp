@@ -887,7 +887,7 @@ String tr (const char* utf8)
         { "Fotky vo Windows, GIMP, Krita", "Windows Photos, GIMP, Krita" },
         { "Fotka z iPhonu (HEIF)", "iPhone photo (HEIF)" },
         { "Fotky vo Windows s rozšírením HEIF z Microsoft Store, GIMP", "Windows Photos with the HEIF extension from Microsoft Store, GIMP" },
-        { "Ak sa nezobrazí, nainštaluj z Microsoft Store rozšírenie HEIF Image Extensions.", "If it doesn't show, install HEIF Image Extensions from Microsoft Store." },
+        { "Korgus Player ju zobrazí vlastným dekodérom – rozšírenia z Microsoft Store netreba. Na prevod do JPG: pravý klik → Previesť do iného formátu.", "Korgus Player shows it with its own decoder – no Microsoft Store extensions needed. To convert to JPG: right-click → Convert to another format." },
         { "Obrázok AVIF", "AVIF image" },
         { "Fotky vo Windows (rozšírenie AV1), GIMP", "Windows Photos (AV1 extension), GIMP" },
         { "Ikona", "Icon" },

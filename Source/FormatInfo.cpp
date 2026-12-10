@@ -16,7 +16,7 @@ namespace
         { "webp", "Obrázok WebP (z webu)", "Fotky vo Windows, GIMP, Paint.NET", "Adobe Photoshop", "" },
         { "bmp dib", "Bitmapový obrázok", "Maľovanie, Fotky vo Windows, GIMP", "", "" },
         { "tif tiff", "Obrázok TIFF (tlač, skenery)", "Fotky vo Windows, GIMP, Krita", "Adobe Photoshop", "" },
-        { "heic heif", "Fotka z iPhonu (HEIF)", "Fotky vo Windows s rozšírením HEIF z Microsoft Store, GIMP", "", "Ak sa nezobrazí, nainštaluj z Microsoft Store rozšírenie HEIF Image Extensions." },
+        { "heic heif", "Fotka z iPhonu (HEIF)", "Fotky vo Windows s rozšírením HEIF z Microsoft Store, GIMP", "", "Korgus Player ju zobrazí vlastným dekodérom – rozšírenia z Microsoft Store netreba. Na prevod do JPG: pravý klik → Previesť do iného formátu." },
         { "avif", "Obrázok AVIF", "Fotky vo Windows (rozšírenie AV1), GIMP", "", "" },
         { "ico", "Ikona", "GIMP, Paint.NET", "", "" },
         { "dng cr2 cr3 crw nef nrw arw sr2 orf rw2 raf pef srw raw rwl 3fr erf kdc mrw mos", "RAW fotka z fotoaparátu",
