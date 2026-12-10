@@ -172,6 +172,29 @@ namespace
 
 bool VideoThumbs::available() { return mpv() != nullptr; }
 
+Image VideoThumbs::frameThumb (const File& f, int side)
+{
+    // náhľad videa do mriežky, keď ho nedá Windows (napr. HEVC z iPhonu bez platného kodeku zo Store)
+    auto* a = mpv();
+    if (a == nullptr || ! f.existsAsFile()) return {};
+    const std::string sc = "scale=w=" + std::to_string (side) + ":h=" + std::to_string (side) + ":force_original_aspect_ratio=decrease";
+    auto* h = createHeadless (a, std::vector<std::pair<std::string, std::string>> {
+                                     { "vo", "null" }, { "ao", "null" }, { "aid", "no" }, { "sid", "no" }, { "pause", "yes" },
+                                     { "idle", "yes" }, { "keep-open", "yes" }, { "vf", sc } });
+    if (h == nullptr) return {};
+    Image img;
+    auto never = [] { return false; };
+    cmd (a, h, { "loadfile", f.getFullPathName().toRawUTF8() });
+    if (waitFor (a, h, EV_FILE_LOADED, 10.0, never))
+    {
+        // snímka z prvej sekundy (prvá býva čierna); pri kratších videách to mpv zastaví na konci
+        cmd (a, h, { "seek", "1", "absolute+keyframes" });
+        if (waitFor (a, h, EV_PLAYBACK_RESTART, 6.0, never)) img = grab (a, h);
+    }
+    a->terminate_destroy (h);
+    return img;
+}
+
 VideoThumbs::VideoThumbs() : Thread ("video nahlady") {}
 
 VideoThumbs::~VideoThumbs()

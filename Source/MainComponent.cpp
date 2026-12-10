@@ -328,6 +328,7 @@ MainComponent::MainComponent (const String& commandLine)
         tree.reveal (grid.getFolder());
     };
     grid.onSelectionChanged = [this] (const File& f) { selectionChanged (f); };
+    grid.onPlayLive = [this] (const File& v) { preview.show (v); };   // Live Photo: prehrať krátke video
     grid.onOpenFolder = [this] (const File& f) { openFolder (f); grid.grabKeyboardFocus(); };
     grid.onGoUp = [this] { goUp(); };
     grid.onRenameRequest = [this] { renameSelected(); };
@@ -871,7 +872,7 @@ void MainComponent::transferToOther (bool move)
 {
     auto& src = activeGrid();
     auto& dst = otherGrid();
-    const auto files = src.getMarkedFiles();
+    const auto files = src.withLive (src.getMarkedFiles());   // aj video Live Photo
     const auto dir = dst.getFolder();
     if (files.isEmpty() || ! dir.isDirectory()) return;
     if (src.getFolder() == dir) { message (tr ("Oba panely ukazujú ten istý priečinok."), true); return; }
@@ -2554,7 +2555,7 @@ void MainComponent::message (const String& m, bool error)
 
 void MainComponent::moveSelectedTo (int slot)
 {
-    const auto files = grid.getMarkedFiles();
+    const auto files = grid.withLive (grid.getMarkedFiles());
     if (files.isEmpty()) return;
     const auto dir = targets[slot];
     const String n (slot + 1);
@@ -2741,7 +2742,7 @@ void MainComponent::newFolder()
 
 void MainComponent::deleteMarked()
 {
-    const auto files = grid.getMarkedFiles();
+    const auto files = grid.withLive (grid.getMarkedFiles());
     if (files.isEmpty()) return;
     int done = 0;
     String failed;
@@ -2792,7 +2793,8 @@ void MainComponent::renameSelected()
     renameWindow->setCentrePosition (getLocalBounds().getCentre());
 
     Component::SafePointer<MainComponent> sp (this);
-    renameWindow->enterModalState (true, ModalCallbackFunction::create ([sp, f] (int result)
+    const File live = grid.liveOf (f);
+    renameWindow->enterModalState (true, ModalCallbackFunction::create ([sp, f, live] (int result)
     {
         if (sp == nullptr) return;
         String newName;
@@ -2816,6 +2818,11 @@ void MainComponent::renameSelected()
         {
             sp->message (tr ("Nepodarilo sa premenovať (možno je otvorený v inom programe)."), true);
             return;
+        }
+        if (live.existsAsFile())   // Live Photo: video premenovať spolu s fotkou
+        {
+            const auto liveDest = dest.getSiblingFile (dest.getFileNameWithoutExtension() + live.getFileExtension());
+            if (! liveDest.exists()) live.moveFileTo (liveDest);
         }
         sp->thumbs.forget (f);
         sp->imageCache.forget (f);

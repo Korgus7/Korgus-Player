@@ -1,4 +1,5 @@
 #include "FileGrid.h"
+#include <map>
 #include "PhotoInfo.h"
 #include "ShellIcons.h"
 
@@ -191,6 +192,7 @@ void FileGrid::setFolder (const File& f, const File& toSelect)
         e.modified = de.getModificationTime();
         entries.push_back (std::move (e));
     }
+    pairLivePhotos();
     if (! sameFolder) filterText = {};
     listMode = false;
     finishEntries (sameFolder, toSelect);
@@ -505,6 +507,41 @@ void FileGrid::removeFile (const File& f)
         }
 }
 
+void FileGrid::pairLivePhotos()
+{
+    // iPhone Live Photo: IMG_1234.HEIC (alebo .JPG) + IMG_1234.MOV v tom istom priečinku → jedna položka
+    std::map<String, size_t> movs;
+    for (size_t i = 0; i < entries.size(); ++i)
+        if (entries[i].kind == Kind::Video && entries[i].file.hasFileExtension ("mov"))
+            movs[entries[i].file.getFileNameWithoutExtension().toLowerCase()] = i;
+    if (movs.empty()) return;
+    std::vector<bool> drop (entries.size(), false);
+    for (auto& e : entries)
+        if (e.kind == Kind::Image && e.file.hasFileExtension ("heic;heif;jpg;jpeg"))
+            if (auto it = movs.find (e.file.getFileNameWithoutExtension().toLowerCase()); it != movs.end() && ! drop[it->second])
+            {
+                e.live = entries[it->second].file;
+                drop[it->second] = true;
+            }
+    std::vector<Entry> kept;
+    for (size_t i = 0; i < entries.size(); ++i) if (! drop[i]) kept.push_back (std::move (entries[i]));
+    entries = std::move (kept);
+}
+
+File FileGrid::liveOf (const File& photo) const
+{
+    for (auto& e : allEntries) if (e.file == photo) return e.live;
+    return {};
+}
+
+Array<File> FileGrid::withLive (const Array<File>& files) const
+{
+    Array<File> r (files);
+    for (auto& f : files)
+        if (auto v = liveOf (f); v != File() && v.exists()) r.addIfNotAlreadyThere (v);
+    return r;
+}
+
 Array<File> FileGrid::getMarkedFiles() const
 {
     Array<File> r;
@@ -806,6 +843,16 @@ void FileGrid::paintCell (Graphics& g, int index, Rectangle<int> r)
         g.setColour (col::selText.withAlpha (focus ? 0.9f : 0.5f));
         g.drawRoundedRectangle (rf.reduced (1.0f), radius, focus ? 2.5f : 1.5f);
     }
+    if (e.live != File())
+    {
+        // Live Photo: odznak LIVE ▶ – klik prehrá krátke video
+        auto b = liveBadge (r).toFloat();
+        g.setColour (Colours::black.withAlpha (0.55f));
+        g.fillRoundedRectangle (b, 3.0f);
+        g.setColour (Colours::white);
+        g.setFont (FontOptions (11.5f));
+        g.drawText (String ("LIVE ") + String::fromUTF8 ("\xe2\x96\xb6"), b, Justification::centred, false);
+    }
     g.setColour (sel ? col::selText : col::text);
     g.setFont (FontOptions (nameFontSize()));
     g.drawFittedText (e.name, r.reduced (6, 0).removeFromBottom (nameH).withTrimmedBottom (4), Justification::centred, 2, 1.0f);
@@ -862,6 +909,12 @@ void FileGrid::paintRow (Graphics& g, int index, Rectangle<int> r)
     nameArea.removeFromLeft (6);
     if (meta != nullptr && (meta->get (e.file).rating > 0 || meta->get (e.file).label > 0))
         paintMeta (g, e.file, nameArea.removeFromRight (90), true);
+    if (e.live != File())
+    {
+        g.setColour (dimCol);
+        g.setFont (FontOptions (11.0f * jmin (rs, 1.15f)));
+        g.drawText ("LIVE", nameArea.removeFromRight (40), Justification::centredRight, false);
+    }
     g.setColour (textCol);
     g.setFont (FontOptions (13.0f * jmin (rs, 1.18f)));
     g.drawText (e.name, nameArea, Justification::centredLeft, true);
@@ -1013,6 +1066,17 @@ void FileGrid::Content::mouseDown (const MouseEvent& e)
     const int i = owner.indexAt (e.getPosition());
     if (i < 0) { owner.clearMarks(); return; }
 
+    if (! e.mods.isAnyModifierKeyDown() && ! e.mods.isPopupMenu() && owner.mode == Mode::Grid)
+    {
+        const auto& en = owner.entries[(size_t) i];
+        if (en.live != File() && owner.liveBadge (owner.cellBounds (i)).contains (e.getPosition()))
+        {
+            owner.selectIndex (i);
+            if (owner.onPlayLive) owner.onPlayLive (en.live);
+            return;
+        }
+    }
+
     if (e.mods.isPopupMenu())
     {
         // pravé tlačidlo: na označenom ostane označenie, inak vybrať tento súbor
@@ -1069,7 +1133,7 @@ void FileGrid::Content::mouseDrag (const MouseEvent& e)
 
     // ťahanie súborov do iných programov (DAW, Prieskumník) – kopíruje sa
     StringArray paths;
-    for (auto& f : owner.getMarkedFiles()) paths.add (f.getFullPathName());
+    for (auto& f : owner.withLive (owner.getMarkedFiles())) paths.add (f.getFullPathName());
     if (! paths.isEmpty())
         DragAndDropContainer::performExternalDragDropOfFiles (paths, false, this);
 }

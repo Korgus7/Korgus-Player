@@ -1,6 +1,7 @@
 #include "ImageLoader.h"
 #include "WinImaging.h"
 #include "HeifImage.h"
+#include "VideoStrip.h"
 #include "DocViewers.h"
 
 namespace kp::img
@@ -237,6 +238,13 @@ Image loadThumb (const File& f, int side)
     if (kind == Kind::Slides) return slidesThumb (f, side);
     if (kind == Kind::App)   return appThumb (f, side);
 
+    if (kind == Kind::Video)
+    {
+        // najprv náhľad z Windows; ak ho nedá (HEVC z iPhonu bez kodeku), snímka cez libmpv
+        auto t = hasShellThumbnail (f) ? downscale (win::shellThumbnail (f, side), side) : Image();
+        if (! t.isValid()) t = downscale (VideoThumbs::frameThumb (f, jmax (side, 96)), side);
+        return t;
+    }
     if (kindOf (f) != Kind::Image)
         return hasShellThumbnail (f) ? downscale (win::shellThumbnail (f, side), side) : Image();
 

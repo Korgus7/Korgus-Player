@@ -20,6 +20,7 @@ public:
     Image get (double t, double tol) const;
     std::function<void()> onNew;   // volá sa na hlavnom vlákne
     static bool available();
+    static Image frameThumb (const File& f, int side);   // jedna snímka pre mriežku (synchrónne, volať mimo hlavného vlákna)
 
 private:
     void run() override;

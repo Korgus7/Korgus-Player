@@ -40,6 +40,10 @@ public:
 
     // Označené súbory (Ctrl/Shift). Ak nie je označené nič, vráti aktuálny súbor.
     Array<File> getMarkedFiles() const;
+    // označené súbory + videá ich Live Photo (na kopírovanie, presun, mazanie, ťahanie)
+    Array<File> withLive (const Array<File>& files) const;
+    File liveOf (const File& photo) const;   // video Live Photo k fotke, alebo File()
+    std::function<void (const File&)> onPlayLive;   // klik na odznak LIVE
     int getNumMarked() const;
     void clearMarks();
     void markAll();
@@ -104,6 +108,7 @@ private:
         int64 size = 0;
         Time modified, taken;
         bool takenKnown = false;
+        File live;   // Live Photo z iPhonu: krátke video (.MOV) s rovnakým názvom – v mriežke ako jedna položka
     };
 
     class Content : public Component
@@ -143,6 +148,7 @@ private:
     int itemHeight() const { return mode == Mode::Grid ? cellH + gap : rowH; }
     int indexAt (Point<int> p) const;
     Rectangle<int> cellBounds (int index) const;
+    Rectangle<int> liveBadge (Rectangle<int> cell) const { return { cell.getX() + 9, cell.getBottom() - nameHeight() - 24, 46, 18 }; }
     void updateSize();
     void ensureVisible (int index);
     void activate (int index);
@@ -167,6 +173,7 @@ private:
     Array<File> fixedList;
     String listTitle;
     void finishEntries (bool sameFolder, const File& toSelect);
+    void pairLivePhotos();
     std::vector<Entry> entries, allEntries;
     MetaStore* meta = nullptr;
     void paintMeta (Graphics& g, const File& f, Rectangle<int> r, bool compact);
