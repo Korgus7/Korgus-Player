@@ -25,11 +25,11 @@ jobs:
         run: |
           mkdir -p ext/webview2/Microsoft.Web.WebView2.1.0.1901.177
           curl -fsSL -o ext/wv2.zip "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/1.0.1901.177"
-          (cd ext/webview2/Microsoft.Web.WebView2.1.0.1901.177 && unzip -q ../../wv2.zip)
+          (cd ext/webview2/Microsoft.Web.WebView2.1.0.1901.177 && 7z x -y ../../wv2.zip > /dev/null)
           echo "WV2_DIR=$(cd ext/webview2 && pwd -W)" >> "$GITHUB_ENV"
           # Ruffle (Flash) – pevna verzia, bez .map suborov
           curl -fsSL -o ext/ruffle-full.zip "https://github.com/ruffle-rs/ruffle/releases/download/nightly-2026-10-02/ruffle-nightly-2026_10_02-web-selfhosted.zip"
-          mkdir -p ext/ruffle && (cd ext/ruffle && unzip -q ../ruffle-full.zip && rm -f *.map README.md package.json && 7z a -tzip -mx=9 ../ruffle-web.zip . > /dev/null)
+          mkdir -p ext/ruffle && (cd ext/ruffle && 7z x -y ../ruffle-full.zip > /dev/null && rm -f *.map README.md package.json && 7z a -tzip -mx=9 ../ruffle-web.zip . > /dev/null)
           ls -la ext/ruffle-web.zip
 
       # HEIC z iPhonu: libheif + libde265 (LGPL) ako DLL – zabalia sa do programu (bez x265/GPL)
