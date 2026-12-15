@@ -92,6 +92,7 @@ void Transfer::run()
             if (move && ! (it.from.isDirectory() ? it.from.deleteRecursively() : it.from.deleteFile()))
                 error = tr ("Skopírované, ale originál sa nedal zmazať: ") + it.from.getFileName();
             completed.push_back (it);
+            { const ScopedLock sl (nameLock); finishedSources.add (it.from.getFullPathName()); }
         }
         else
         {

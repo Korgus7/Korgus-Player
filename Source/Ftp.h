@@ -1,5 +1,6 @@
 #pragma once
 #include "Common.h"
+#include "Popup.h"
 
 namespace kp
 {
@@ -77,11 +78,16 @@ public:
     double fileProgress() const { const auto s = curSize.load(); return s > 0 ? jlimit (0.0, 1.0, (double) (done.load() - fileStart.load()) / (double) s) : 0.0; }
     void currentNames (String& from, String& to) const { const ScopedLock sl (nameLock); from = curFrom; to = curTo; }
     bool wasCancelled() const { return cancelled; }
+    // zdroje, ktoré sú už celé prenesené (od posledného volania) – panel ich odznačí
+    StringArray takeFinished() { const ScopedLock sl (nameLock); StringArray a; a.swapWith (finishedSources); return a; }
+    const std::shared_ptr<FtpSession>& getSession() const { return session; }
     String error;
 
 private:
     void run() override;
     struct Op { File local; String remote; bool dir; int64 size; };
+    void itemFinished (const Item& it) { const ScopedLock sl (nameLock); finishedSources.add (what == Kind::Upload ? it.local.getFullPathName() : it.remote); }
+    StringArray finishedSources;
     void planUpload (const File& local, const String& remote, std::vector<Op>& ops);
     void planDownload (const String& remote, const File& local, std::vector<Op>& ops);
     void planDelete (const String& remote, bool dir, std::vector<Op>& ops);
@@ -145,34 +151,6 @@ public:
     }
 };
 
-// po zmene šírky AlertWindow dať tlačidlá a textové polia znova do stredu (JUCE ich pri setSize neposunie)
-inline void kcCentreAlert (AlertWindow& w)
-{
-    int total = 0, n = 0;
-    for (int i = 0; i < w.getNumButtons(); ++i) if (auto* b = w.getButton (i)) { total += b->getWidth(); ++n; }
-    if (n > 0)
-    {
-        const int gap = 8;
-        int x = (w.getWidth() - total - gap * (n - 1)) / 2;
-        for (int i = 0; i < w.getNumButtons(); ++i)
-            if (auto* b = w.getButton (i)) { b->setTopLeftPosition (x, b->getY()); x += b->getWidth() + gap; }
-    }
-    for (auto* c : w.getChildren())
-        if (dynamic_cast<TextEditor*> (c) != nullptr || dynamic_cast<ComboBox*> (c) != nullptr)
-            c->setTopLeftPosition ((w.getWidth() - c->getWidth()) / 2, c->getY());
-}
-
-// spoločný podklad vyskakovacieho okna: tieň, bledé pozadie, tenký rámik (komponent má okraj kcPopupM na tieň)
-constexpr int kcPopupM = 16;
-inline void kcPaintPopup (Graphics& g, juce::Rectangle<int> card)
-{
-    DropShadow (Colours::black.withAlpha (col::light ? 0.22f : 0.5f), 14, { 0, 4 }).drawForRectangle (g, card);
-    g.setColour (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
-    g.fillRect (card);
-    g.setColour (col::line);
-    g.drawRect (card, 1);
-}
-
 // Okno so zoznamom pripojení (Ctrl+F) – menšie, s tieňom a krížikom
 class FtpManager : public Component, private ListBoxModel
 {
@@ -186,6 +164,7 @@ public:
     void mouseMove (const MouseEvent& e) override;
     void mouseExit (const MouseEvent&) override;
     void mouseUp (const MouseEvent& e) override;
+    void focusList() { list.grabKeyboardFocus(); }
     void setStatus (const String& text, bool isError);   // pripájanie / chyba priamo v paneli
     static constexpr int M = 16;                          // okraj na tieň
     static int preferredWidth()  { return 470 + 2 * M; }
@@ -199,7 +178,7 @@ private:
     String status;
     bool statusErr = false, closeHover = false;
     juce::Rectangle<int> cardRect() const { return getLocalBounds().reduced (M); }
-    juce::Rectangle<int> closeRect() const { auto c = cardRect(); return { c.getRight() - 32, c.getY() + 4, 28, 28 }; }
+    juce::Rectangle<int> closeRect() const { auto c = cardRect(); return { c.getRight() - 32, c.getY() + 3, 28, 28 }; }
     std::unique_ptr<Component> editor;
     std::unique_ptr<AlertWindow> askWin;
     std::unique_ptr<FileChooser> chooser;

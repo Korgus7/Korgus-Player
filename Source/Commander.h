@@ -123,6 +123,7 @@ public:
     Array<File> selection() const;        // označené, inak súbor pod kurzorom
     File currentFile() const;
     void clearMarks() { marked.clear(); repaint(); }
+    void unmark (const StringArray& paths, const FtpSession* s);   // odznačí prenesené (s = zo servera, nullptr = z disku)
     void selectFile (const File& f);
     void markByMask (bool mark);          // Num+ / Num−
     void invertMarks();                   // Num*
@@ -206,6 +207,7 @@ public:
     void mouseWheelMove (const MouseEvent& e, const MouseWheelDetails& w) override;
     void mouseMove (const MouseEvent& e) override;
     void focusGained (FocusChangeType) override;
+    void focusLost (FocusChangeType) override { repaint(); }   // kurzor len obrysom, keď klávesnicu má niečo iné
 
     bool isInterestedInDragSource (const SourceDetails& d) override;
     void itemDragEnter (const SourceDetails&) override { dropHover = true; repaint(); }
@@ -462,6 +464,13 @@ private:
         bool keyPressed (const KeyPress& key, Component*) override;
         Commander& owner;
     } dialogKeys { *this };
+    // prázdny príkazový riadok nesmie „zjesť“ šípky a * + − (patria panelu)
+    struct CmdLineKeys : KeyListener
+    {
+        explicit CmdLineKeys (Commander& c) : owner (c) {}
+        bool keyPressed (const KeyPress& key, Component*) override;
+        Commander& owner;
+    } cmdLineKeys { *this };
 
     std::unique_ptr<Transfer> transfer;
     std::function<void (Transfer&)> transferDone;
@@ -471,7 +480,9 @@ private:
     void timerCallback() override;
     void startTransfer (std::vector<Transfer::Item> items, bool move, std::function<void (Transfer&)> done);
     void runCopyMove (Array<File> files, File src, File target, bool move, bool singleAsName, bool fromOutside = false);
-    void finishMove (const Array<File>& dirsToRemove, CmdPanel* srcPanel);
+    void finishMove (const Array<File>& dirsToRemove, CmdPanel* srcPanel, const StringArray& unmarkPaths);
+    void unmarkEverywhere (const StringArray& paths, const FtpSession* s = nullptr) { left.unmark (paths, s); right.unmark (paths, s); }
+    void unmarkFinished();                // počas prenosu: hotové súbory hneď odznačiť
     void remoteCopyMove (bool move);
     void archiveCopy (bool move);
     std::unique_ptr<TaskJob> task;
@@ -496,7 +507,9 @@ private:
     std::unique_ptr<FtpManager> ftpMgr;
     std::unique_ptr<FtpJob> ftpJob;
     std::function<void (FtpJob&)> ftpDone;
-    void startFtpJob (std::shared_ptr<FtpSession> s, FtpJob::Kind k, std::vector<FtpJob::Item> items, bool move, std::function<void (FtpJob&)> done);
+    void startFtpJob (std::shared_ptr<FtpSession> s, FtpJob::Kind k, std::vector<FtpJob::Item> items, bool move, std::function<void (FtpJob&)> done, bool unmarkDone = false);
+    bool ftpUnmark = false;               // kopírovanie z panelu: hotové súbory sa priebežne odznačujú
+    void focusDialog();
 };
 
 // ikony diskov z listy Commandera (aj pre Prehľad diskov)

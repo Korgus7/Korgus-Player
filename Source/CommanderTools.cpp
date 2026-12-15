@@ -47,7 +47,7 @@ namespace
             kcPaintPopup (g, card());
             g.setColour (col::text);
             g.setFont (FontOptions (14.0f));
-            g.drawText (title, card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+            g.drawText (title, card().removeFromTop (kcHeadH).reduced (40, 0), Justification::centred, true);
         }
         void resized() override
         {
@@ -119,15 +119,10 @@ namespace
         std::function<void (const File&)> onPick;
         void paint (Graphics& g) override
         {
-            const auto card = cardRect().toFloat();
-            DropShadow (Colours::black.withAlpha (col::light ? 0.22f : 0.5f), 14, { 0, 4 }).drawForRectangle (g, cardRect());
-            g.setColour (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
-            g.fillRect (card);
-            g.setColour (col::line);
-            g.drawRect (card, 1.0f);
+            kcPaintPopup (g, cardRect());
             g.setColour (col::text);
-            g.setFont (FontOptions (15.0f));
-            g.drawText (tr ("Prehľad diskov"), cardRect().removeFromTop (headH).reduced (40, 0).withTrimmedTop (4), Justification::centred, true);
+            g.setFont (FontOptions (14.0f));
+            g.drawText (tr ("Prehľad diskov"), cardRect().removeFromTop (kcHeadH).reduced (40, 0), Justification::centred, true);
             // krížik
             {
                 auto x = closeRect().toFloat();
@@ -198,7 +193,7 @@ namespace
         int hover = -1;
         bool closeHover = false;
         Rectangle<int> cardRect() const  { return getLocalBounds().reduced (M); }
-        Rectangle<int> closeRect() const { auto c = cardRect(); return { c.getRight() - 40, c.getY() + 10, 30, 30 }; }
+        Rectangle<int> closeRect() const { auto c = cardRect(); return { c.getRight() - 32, c.getY() + 3, 28, 28 }; }
         Rectangle<int> rowRect (int i) const { auto c = cardRect(); return { c.getX() + 18, c.getY() + headH + i * rowH, c.getWidth() - 36, rowH }; }
         int rowAt (Point<int> p) const { for (int i = 0; i < (int) drives.size(); ++i) if (rowRect (i).contains (p)) return i; return -1; }
     };
@@ -269,7 +264,7 @@ namespace
             g.setColour (col::text);
             g.setFont (FontOptions (14.0f));
             g.drawText (tr ("Čo zaberá miesto: ") + dir.getFullPathName() + (loading ? String() : "  (" + sizeText (total) + ")"),
-                        card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+                        card().removeFromTop (kcHeadH).reduced (40, 0), Justification::centred, true);
             auto area = mapArea();
             if (loading)
             {
@@ -411,11 +406,7 @@ void Commander::dialogMulti (const String& title, const String& text, const Stri
         if (auto* b = dialogWin->getButton (i)) { b->setWantsKeyboardFocus (true); b->addKeyListener (&dialogKeys); }
     }
     addAndMakeVisible (*dialogWin);
-    dialogWin->setSize (jmin (560, getWidth() - 40), dialogWin->getHeight());
-    for (int i = 0; i < labels.size(); ++i)
-        if (auto* ed = dialogWin->getTextEditor ("e" + String (i))) ed->setSize (dialogWin->getWidth() - 50, ed->getHeight());
-    kcCentreAlert (*dialogWin);
-    dialogWin->setCentrePosition (getLocalBounds().getCentre());
+    kcLayoutAlert (*dialogWin, 400);
     shadowDialog();
     const int n = labels.size();
     Component::SafePointer<Commander> sp (this);
@@ -729,7 +720,7 @@ namespace
             kcPaintPopup (g, card());
             g.setColour (col::text);
             g.setFont (FontOptions (14.0f));
-            g.drawText (tr ("Hromadné premenovanie"), card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+            g.drawText (tr ("Hromadné premenovanie"), card().removeFromTop (kcHeadH).reduced (40, 0), Justification::centred, true);
             g.setFont (FontOptions (12.5f));
             for (auto& h : heads) g.drawText (h.second, h.first, Justification::bottomLeft, true);
             // hlavička zoznamu
@@ -1315,7 +1306,7 @@ namespace
             kcPaintPopup (g, card());
             g.setColour (col::text);
             g.setFont (FontOptions (14.0f));
-            g.drawText (tr ("Porovnanie obsahu"), card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+            g.drawText (tr ("Porovnanie obsahu"), card().removeFromTop (kcHeadH).reduced (40, 0), Justification::centred, true);
             g.setFont (FontOptions (12.5f));
             g.drawText (status, statusR, Justification::centredLeft, true);
         }
@@ -1589,6 +1580,7 @@ void Commander::showToolWindow (std::unique_ptr<Component> w, int width, int hei
     resized();
     listWin->enterModalState (true);
     listWin->grabKeyboardFocus();
+    listWin->visibilityChanged();   // okná s políčkom si tu vezmú kurzor (pri pridaní ešte neboli na obrazovke)
 }
 
 void Commander::closeToolWindow()
@@ -2002,7 +1994,7 @@ namespace
             kcPaintPopup (g, card());
             g.setColour (col::text);
             g.setFont (FontOptions (14.0f));
-            g.drawText (tr ("Hľadanie súborov"), card().removeFromTop (36).reduced (40, 0), Justification::centred, true);
+            g.drawText (tr ("Hľadanie súborov"), card().removeFromTop (kcHeadH).reduced (40, 0), Justification::centred, true);
             if (running) { paintRunning (g); return; }
             g.setColour (col::line);
             g.drawHorizontalLine (tabGen.getBottom(), (float) card().getX() + 12, (float) startB.getX() - 12);
@@ -2105,7 +2097,12 @@ namespace
         {
             if (! isShowing() || running) return;
             Component::SafePointer<FindWindow> sp (this);
-            MessageManager::callAsync ([sp] { if (sp != nullptr) sp->exprBox.showEditor(); });
+            MessageManager::callAsync ([sp]
+            {
+                if (sp == nullptr) return;
+                sp->exprBox.showEditor();
+                if (auto* ed = sp->exprEditor()) ed->addKeyListener (&sp->exprKeys);
+            });
         }
 
     private:
@@ -2113,6 +2110,27 @@ namespace
         Array<File> drives;
         int tab = 0;
         TabBtn tabGen, tabAdv;
+        // v políčku s výrazom: Enter hneď hľadá, Esc hneď zavrie (nie až na druhýkrát)
+        struct ExprKeys : KeyListener
+        {
+            explicit ExprKeys (FindWindow& w) : owner (w) {}
+            bool keyPressed (const KeyPress& k, Component*) override
+            {
+                const bool enter = k.isKeyCode (KeyPress::returnKey), esc = k.isKeyCode (KeyPress::escapeKey);
+                if (! enter && ! esc) return false;
+                Component::SafePointer<FindWindow> sp (&owner);
+                MessageManager::callAsync ([sp, enter]
+                {
+                    if (sp == nullptr || sp->running) return;
+                    if (auto* l = sp->exprLabel()) l->hideEditor (false);   // prevezme napísaný text
+                    if (enter) sp->start(); else if (sp->onClose) sp->onClose();
+                });
+                return true;
+            }
+            FindWindow& owner;
+        } exprKeys { *this };
+        Label* exprLabel() { for (auto* c : exprBox.getChildren()) if (auto* l = dynamic_cast<Label*> (c)) return l; return nullptr; }
+        TextEditor* exprEditor() { auto* l = exprLabel(); return l != nullptr ? l->getCurrentTextEditor() : nullptr; }
         ComboBox exprBox, textBox, depthBox;
         TextEditor dirEd;
         TcButton browseB, drivesB;

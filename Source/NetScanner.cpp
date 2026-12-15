@@ -486,7 +486,7 @@ void NetDetail::renameHost()
     ask->addButton (tr ("Uložiť"), 1, KeyPress (KeyPress::returnKey));
     ask->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     addAndMakeVisible (*ask);
-    ask->setCentrePosition (getLocalBounds().getCentre());
+    kcLayoutAlert (*ask, 320);
     Component::SafePointer<NetDetail> sp (this);
     ask->enterModalState (true, ModalCallbackFunction::create ([sp, copy] (int r)
     {
@@ -498,5 +498,6 @@ void NetDetail::renameHost()
         if (r == 1) sp->net.setName (copy, n);
         sp->repaint();
     }));
+    kcFocusAlert (*ask);
 }
 }

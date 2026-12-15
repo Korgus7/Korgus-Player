@@ -33,6 +33,8 @@ public:
     std::vector<Item> completed;   // podarilo sa (pri presune je zdroj už zmazaný)
     String error;
     bool wasCancelled() const { return cancelled; }
+    // zdroje, ktoré sú už celé prenesené (od posledného volania) – panel ich odznačí
+    StringArray takeFinished() { const ScopedLock sl (nameLock); StringArray a; a.swapWith (finishedSources); return a; }
 
     static File rootOf (File f);
 
@@ -49,5 +51,6 @@ private:
     std::atomic<int64> fileDone { 0 }, fileSize { 0 };
     CriticalSection nameLock;
     String curFrom, curTo;
+    StringArray finishedSources;
 };
 }

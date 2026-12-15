@@ -1,4 +1,5 @@
 #include "Common.h"
+#include "Popup.h"
 #include "HeifImage.h"
 #include "MainComponent.h"
 #include "VideoStrip.h"
@@ -22,11 +23,12 @@ public:
         setColour (TooltipWindow::backgroundColourId, col::panelHi);
         setColour (TooltipWindow::textColourId, col::text);
         setColour (TooltipWindow::outlineColourId, col::line);
-        setColour (AlertWindow::backgroundColourId, col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
+        setColour (AlertWindow::backgroundColourId, kcPopupBg());
         setColour (AlertWindow::textColourId, col::text);
         setColour (AlertWindow::outlineColourId, col::line);
         setColour (TextEditor::backgroundColourId, col::light ? Colours::white : col::docBg);
-        setColour (TextEditor::focusedOutlineColourId, Colour (0xff6d93c9));
+        setColour (TextEditor::focusedOutlineColourId, kcFieldFocus());
+        setColour (CaretComponent::caretColourId, col::text);   // blikajúci kurzor musí byť vidieť (predtým bledomodrý)
     }
 
     // ---- vyskakovacie okná (AlertWindow) jednotne ako FTP panel: bledé pozadie, bežné písmo, biele tlačidlá s rámikom
@@ -37,9 +39,9 @@ public:
         return b.isRegisteredForShortcut (KeyPress (KeyPress::returnKey));
     }
     Font getAlertWindowTitleFont() override   { return FontOptions (14.0f); }
-    Font getAlertWindowMessageFont() override { return FontOptions (12.5f); }
+    Font getAlertWindowMessageFont() override { return FontOptions (13.0f); }
     Font getAlertWindowFont() override        { return FontOptions (12.5f); }
-    int getAlertWindowButtonHeight() override { return 25; }
+    int getAlertWindowButtonHeight() override { return 27; }
     Font getTextButtonFont (TextButton& b, int h) override
     {
         if (inAlert (b)) return FontOptions (12.5f);
@@ -51,12 +53,35 @@ public:
         for (auto* b : buttons) w.add (jmax (90, GlyphArrangement::getStringWidthInt (FontOptions (12.5f), b->getButtonText()) + 28));
         return w;
     }
-    void drawAlertBox (Graphics& g, AlertWindow& alert, const Rectangle<int>& textArea, TextLayout& textLayout) override
+    AlertWindow* createAlertWindow (const String& title, const String& message, const String& b1, const String& b2, const String& b3,
+                                    MessageBoxIconType icon, int numButtons, Component* associated) override
     {
-        g.fillAll (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
-        g.setColour (col::line);
-        g.drawRect (alert.getLocalBounds(), 1);
-        textLayout.draw (g, textArea.toFloat());
+        auto* w = LookAndFeel_V2::createAlertWindow (title, message, b1, b2, b3, icon, numButtons, associated);
+        kcLayoutAlert (*w);
+        return w;
+    }
+    void drawAlertBox (Graphics& g, AlertWindow& alert, const Rectangle<int>&, TextLayout&) override
+    {
+        kcPaintCard (g, alert.getLocalBounds());
+        g.setColour (col::text);
+        g.setFont (FontOptions (14.0f));
+        g.drawText (alert.getName(), alert.getLocalBounds().removeFromTop (kcHeadH).reduced (12, 0), Justification::centred, true);
+        const int w = alert.getWidth() - 2 * kcAlertPad;
+        kcAlertTextLayout (alert, w).draw (g, Rectangle<float> ((float) kcAlertPad, (float) kcAlertTop, (float) w, (float) alert.getHeight()));
+    }
+    // políčka: biele s jasným rámikom, aktívne modré – hneď vidieť, kde sa píše
+    void fillTextEditorBackground (Graphics& g, int w, int h, TextEditor& ed) override
+    {
+        if (! inAlert (ed)) { LookAndFeel_V4::fillTextEditorBackground (g, w, h, ed); return; }
+        g.setColour (ed.findColour (TextEditor::backgroundColourId));
+        g.fillRoundedRectangle (0.0f, 0.0f, (float) w, (float) h, 3.0f);
+    }
+    void drawTextEditorOutline (Graphics& g, int w, int h, TextEditor& ed) override
+    {
+        if (! inAlert (ed)) { LookAndFeel_V4::drawTextEditorOutline (g, w, h, ed); return; }
+        const bool on = ed.hasKeyboardFocus (true) && ! ed.isReadOnly();
+        g.setColour (on ? kcFieldFocus() : kcFieldLine());
+        g.drawRoundedRectangle (Rectangle<float> ((float) w, (float) h).reduced (on ? 1.0f : 0.5f), 3.0f, on ? 2.0f : 1.0f);
     }
     void drawButtonText (Graphics& g, TextButton& b, bool over, bool down) override
     {
@@ -494,6 +519,24 @@ private:
                 if (auto* mc = dynamic_cast<MainComponent*> (getContentComponent()))
                     if (! mc->hasKeyboardFocus (true))
                         mc->focusGrid();
+        }
+
+        // po zavretí dialógu alebo návrate z iného programu môže klávesnica ostať na samotnom okne –
+        // šípky, Esc aj F-klávesy by potom nerobili nič, preto ju hneď posunúť ďalej
+        void focusGained (FocusChangeType) override
+        {
+            Component::SafePointer<Window> sp (this);
+            MessageManager::callAsync ([sp]
+            {
+                if (sp == nullptr || ! sp->hasKeyboardFocus (false)) return;
+                if (auto* m = Component::getCurrentlyModalComponent())
+                {
+                    if (! sp->isParentOf (m)) return;
+                    if (auto* w = dynamic_cast<AlertWindow*> (m)) kcFocusAlert (*w); else m->grabKeyboardFocus();
+                    return;
+                }
+                if (auto* mc = dynamic_cast<MainComponent*> (sp->getContentComponent())) mc->focusGrid();
+            });
         }
 
         // okno zmizne hneď; upratovanie (vlákna náhľadov, zvuk, video) prebehne už bez neho

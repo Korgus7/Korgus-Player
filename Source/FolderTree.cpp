@@ -1,4 +1,5 @@
 #include "FolderTree.h"
+#include "Popup.h"
 #include "ShellIcons.h"
 
 namespace kp
@@ -214,11 +215,13 @@ static void askName (const String& title, const String& initial, std::function<v
     w->addTextEditor ("n", initial);
     w->addButton (tr ("OK"), 1, KeyPress (KeyPress::returnKey));
     w->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
+    kcLayoutAlert (*w, 340, false);
     w->enterModalState (true, ModalCallbackFunction::create ([w, done] (int r)
     {
         const auto n = File::createLegalFileName (w->getTextEditorContents ("n").trim());
         if (r == 1 && n.isNotEmpty()) done (n);
     }), true);
+    kcFocusAlert (*w);
 }
 
 void FolderTree::showItemMenu (const File& f)

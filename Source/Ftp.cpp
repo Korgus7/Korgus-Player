@@ -585,6 +585,7 @@ void FtpJob::planDelete (const String& remote, bool dir, std::vector<Op>& ops)
 void FtpJob::run()
 {
     std::vector<Op> ops;
+    std::vector<size_t> itemEnd;   // kde v ops končí ktorá položka
     for (auto& it : items)
     {
         if (what == Kind::Upload) planUpload (it.local, it.remote, ops);
@@ -594,6 +595,7 @@ void FtpJob::run()
             else ops.push_back ({ it.local, it.remote, false, it.size });
         }
         else planDelete (it.remote, it.dir, ops);
+        itemEnd.push_back (ops.size());
     }
     int64 t = 0;
     int files = 0;
@@ -602,8 +604,10 @@ void FtpJob::run()
     numFiles = files;
 
     int idx = 0;
+    size_t opsDone = 0, nextItem = 0;
     for (auto& o : ops)
     {
+        while (nextItem < itemEnd.size() && itemEnd[nextItem] <= opsDone) itemFinished (items[nextItem++]);
         if (cancelled || error.isNotEmpty()) break;
         String err;
         if (what == Kind::Upload)
@@ -636,7 +640,9 @@ void FtpJob::run()
             done += 1;
             ++completed;
         }
+        ++opsDone;
     }
+    while (nextItem < itemEnd.size() && itemEnd[nextItem] <= opsDone && error.isEmpty()) itemFinished (items[nextItem++]);
 
     // presun: originály preč až keď všetko prešlo
     if (move && ! cancelled && error.isEmpty())
@@ -714,14 +720,14 @@ namespace
         }
         void paint (Graphics& g) override
         {
-            g.fillAll (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
+            kcPaintCard (g, getLocalBounds(), kcHeadH);
             g.setColour (col::text);
-            g.setFont (FontOptions (13.5f));
-            g.drawText (tr ("FTP pripojenie"), getLocalBounds().removeFromTop (34).reduced (13, 0), Justification::centred);
+            g.setFont (FontOptions (14.0f));
+            g.drawText (tr ("FTP pripojenie"), getLocalBounds().removeFromTop (kcHeadH).reduced (13, 0), Justification::centred);
         }
         void resized() override
         {
-            auto r = getLocalBounds().reduced (13, 0).withTrimmedTop (34);
+            auto r = getLocalBounds().reduced (13, 0).withTrimmedTop (42);
             for (int i = 0; i < 6; ++i)
             {
                 auto row = r.removeFromTop (26);
@@ -775,15 +781,10 @@ FtpManager::FtpManager (PropertiesFile& s) : settings (s)
 
 void FtpManager::paint (Graphics& g)
 {
-    DropShadow (Colours::black.withAlpha (col::light ? 0.22f : 0.5f), 14, { 0, 4 }).drawForRectangle (g, cardRect());
-    const auto card = cardRect().toFloat();
-    g.setColour (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35));
-    g.fillRect (card);
-    g.setColour (col::line);
-    g.drawRect (card, 1.0f);
+    kcPaintPopup (g, cardRect());
     g.setColour (col::text);
-    g.setFont (FontOptions (13.5f));
-    g.drawText (tr ("FTP pripojenia"), cardRect().removeFromTop (36).reduced (40, 0), Justification::centred);
+    g.setFont (FontOptions (14.0f));
+    g.drawText (tr ("FTP pripojenia"), cardRect().removeFromTop (kcHeadH).reduced (40, 0), Justification::centred);
     {
         auto x = closeRect().toFloat();
         if (closeHover) { g.setColour (col::panelHi); g.fillRoundedRectangle (x, 3.0f); }
@@ -810,7 +811,7 @@ void FtpManager::paint (Graphics& g)
 
 void FtpManager::resized()
 {
-    auto r = cardRect().reduced (12).withTrimmedTop (24);
+    auto r = cardRect().reduced (12).withTrimmedTop (34);
     if (status.isNotEmpty()) r.removeFromBottom (28);
     auto side = r.removeFromRight (112);
     r.removeFromRight (10);
@@ -822,7 +823,7 @@ void FtpManager::resized()
         b->setBounds (side.removeFromTop (25));
         side.removeFromTop (gaps[i++]);
     }
-    if (editor != nullptr) editor->setBounds (cardRect().reduced (1));
+    if (editor != nullptr) editor->setBounds (cardRect());
 }
 
 void FtpManager::setStatus (const String& text, bool isError)
@@ -901,6 +902,7 @@ void FtpManager::edit (int index)
     });
     addAndMakeVisible (*editor);
     resized();
+    editor->grabKeyboardFocus();   // kurzor hneď v prvom políčku
 }
 
 void FtpManager::remove()
@@ -919,7 +921,7 @@ void FtpManager::askPassword (const String& title, std::function<void (String)> 
     askWin->addButton (tr ("OK"), 1, KeyPress (KeyPress::returnKey));
     askWin->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     addAndMakeVisible (*askWin);
-    askWin->setCentrePosition (getLocalBounds().getCentre());
+    kcLayoutAlert (*askWin, 320, false);
     Component::SafePointer<FtpManager> sp (this);
     askWin->enterModalState (true, ModalCallbackFunction::create ([sp, done] (int r)
     {
@@ -928,8 +930,10 @@ void FtpManager::askPassword (const String& title, std::function<void (String)> 
         auto* w = sp->askWin.release();
         w->setVisible (false);
         MessageManager::callAsync ([w] { delete w; });
+        sp->list.grabKeyboardFocus();
         if (r == 1 && p.isNotEmpty()) done (p);
     }));
+    kcFocusAlert (*askWin);
 }
 
 void FtpManager::doExport()

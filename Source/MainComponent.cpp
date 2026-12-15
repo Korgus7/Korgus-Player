@@ -135,7 +135,7 @@ MainComponent::MainComponent (const String& commandLine)
     upButton.onClick = [this] { goUp(); };
     filterButton.onClick = [this] { showFilterMenu(); };
     sortButton.onClick = [this] { showSortMenu(); };
-    viewButton.onClick = [this] { grid.toggleMode(); grid.grabKeyboardFocus(); };
+    viewButton.onClick = [this] { grid.toggleMode(); focusGrid(); };
     settingsButton.onClick = [this] { showSettingsMenu(); };
     for (auto* b : { &upButton, &filterButton, &sortButton, &viewButton, &settingsButton, &dualButton, &slideshowButton })
     {
@@ -170,7 +170,7 @@ MainComponent::MainComponent (const String& commandLine)
             grid2.setRowHeight (grid.getRowHeight());
         }
     };
-    sizeSlider.onEnd = [this] { saveViewSizes(); grid.grabKeyboardFocus(); };
+    sizeSlider.onEnd = [this] { saveViewSizes(); focusGrid(); };
     addAndMakeVisible (sizeSlider);
 
     addAndMakeVisible (tree);
@@ -190,12 +190,12 @@ MainComponent::MainComponent (const String& commandLine)
     searchBox.setIndents (28, 0);
     searchBox.setJustification (Justification::centredLeft);
     searchBox.onTextChange = [this] { grid.setFilter (searchBox.getText().trim(), typeBox.getSelectedItemIndex()); updateFolderInfo(); };
-    searchBox.onEscapeKey = [this] { searchBox.clear(); grid.setFilter ({}, typeBox.getSelectedItemIndex()); grid.grabKeyboardFocus(); };
+    searchBox.onEscapeKey = [this] { searchBox.clear(); grid.setFilter ({}, typeBox.getSelectedItemIndex()); focusGrid(); };
     searchBox.onReturnKey = [this]
     {
         // Enter = hľadať aj vo všetkých podpriečinkoch
         if (searchBox.getText().trim().isNotEmpty()) searchDeep (searchBox.getText().trim());
-        grid.grabKeyboardFocus();
+        focusGrid();
     };
     addAndMakeVisible (searchBox);
 
@@ -210,7 +210,7 @@ MainComponent::MainComponent (const String& commandLine)
         grid.setFilter (searchBox.getText().trim(), typeBox.getSelectedItemIndex());
         filterButton.setActive (typeBox.getSelectedItemIndex() > 0);
         updateFolderInfo();
-        grid.grabKeyboardFocus();
+        focusGrid();
     };
 
     sortBox.addItemList ({ tr ("Názov A–Z"), tr ("Názov Z–A"), tr ("Najnovšie"),
@@ -219,7 +219,7 @@ MainComponent::MainComponent (const String& commandLine)
     sortBox.setTooltip (tr ("Triedenie"));
     sortBox.setWantsKeyboardFocus (false);
     sortBox.setSelectedItemIndex (jlimit (0, 6, settings().getIntValue ("sort", 0)), dontSendNotification);
-    sortBox.onChange = [this] { settings().setValue ("sort", sortBox.getSelectedItemIndex()); applySortBox(); grid.grabKeyboardFocus(); };
+    sortBox.onChange = [this] { settings().setValue ("sort", sortBox.getSelectedItemIndex()); applySortBox(); focusGrid(); };
     grid.onSortChanged = [this] { sortBox.setSelectedItemIndex (-1, dontSendNotification); sortBox.setText (tr ("Vlastné"), dontSendNotification); };
 
     slideshowButton.onClick = [this] { startSlideshow(); };
@@ -254,7 +254,7 @@ MainComponent::MainComponent (const String& commandLine)
     {
         if (f.getParentDirectory() != grid.getFolder()) openFolder (f.getParentDirectory(), f);
         else grid.selectFile (f);
-        grid.grabKeyboardFocus();
+        focusGrid();
     };
     player.onStateChanged = [this] { playerBar.update(); preview.playerChanged(); };
     player.onTrackChanged = [this] (const File& prev, const File& now)
@@ -270,13 +270,13 @@ MainComponent::MainComponent (const String& commandLine)
     layout.setItemLayout (3, 5, 5, 5);
     layout.setItemLayout (4, 220, -0.9, -0.35);
 
-    preview.onFocusBack = [this] { grid.grabKeyboardFocus(); };
+    preview.onFocusBack = [this] { focusGrid(); };
     preview.onOpenLarge = [this]
     {
         const auto f = grid.getSelectedFile();
         if (f != File() && grid.onActivateFile) grid.onActivateFile (f);
     };
-    preview.onRotate = [this] (bool cw) { rotateMarked (cw); grid.grabKeyboardFocus(); };
+    preview.onRotate = [this] (bool cw) { rotateMarked (cw); focusGrid(); };
     preview.onResize = [this] { resizeDialog(); };
     preview.onEdit = [this] { openEditor(); };
     preview.onVideoFullscreen = [this] { openVideoFullscreen(); };
@@ -329,7 +329,7 @@ MainComponent::MainComponent (const String& commandLine)
     };
     grid.onSelectionChanged = [this] (const File& f) { selectionChanged (f); };
     grid.onPlayLive = [this] (const File& v) { preview.show (v); };   // Live Photo: prehrať krátke video
-    grid.onOpenFolder = [this] (const File& f) { openFolder (f); grid.grabKeyboardFocus(); };
+    grid.onOpenFolder = [this] (const File& f) { openFolder (f); focusGrid(); };
     grid.onGoUp = [this] { goUp(); };
     grid.onRenameRequest = [this] { renameSelected(); };
     grid.onActivateFile = [this] (const File& f)
@@ -777,7 +777,7 @@ void MainComponent::setDual (bool on)
     resized();
     repaint();
     if (! on) selectionChanged (grid.getSelectedFile());
-    grid.grabKeyboardFocus();
+    focusGrid();
     if (on) message (tr ("Dva panely: F5 kopíruje, F6 presúva označené do druhého panela · Tab prepína panel · F9 vypne"));
 }
 
@@ -855,7 +855,7 @@ void MainComponent::setCommander (bool on)
         preview.quietNext = true;
         selectionChanged (grid.getSelectedFile());
         preview.quietNext = false;
-        grid.grabKeyboardFocus();
+        focusGrid();
     }
 }
 
@@ -1120,14 +1120,14 @@ void MainComponent::batchRenameDialog()
     refresh();
 
     addAndMakeVisible (*batchWindow);
-    batchWindow->setCentrePosition (getLocalBounds().getCentre());
     Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*batchWindow, 380);
     batchWindow->enterModalState (true, ModalCallbackFunction::create ([sp, files] (int result)
     {
         if (sp == nullptr) return;
         const auto pattern = sp->batchWindow->getTextEditorContents ("pattern");
         const int start = sp->batchWindow->getTextEditorContents ("start").getIntValue();
-        MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->batchWindow.reset(); sp->batchPreview.reset(); sp->grid.grabKeyboardFocus(); } });
+        MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->batchWindow.reset(); sp->batchPreview.reset(); sp->focusGrid(); } });
         if (result != 1 || pattern.trim().isEmpty()) return;
         sp->settings().setValue ("batchPattern", pattern);
 
@@ -1191,6 +1191,7 @@ void MainComponent::batchRenameDialog()
             MessageManager::callAsync ([rename, names] { rename (names); });
         });
     }), false);
+    kcFocusAlert (*batchWindow);
 }
 
 namespace
@@ -1434,7 +1435,7 @@ void MainComponent::openCompare()
             Desktop::getInstance().setKioskModeComponent (nullptr);
             sp->compare.reset();
             if (auto* top = sp->getTopLevelComponent()) top->toFront (true);
-            sp->grid.grabKeyboardFocus();
+            sp->focusGrid();
         });
     };
     compare->onClose = close;
@@ -1474,6 +1475,7 @@ void MainComponent::videoDialog()
     videoWindow->addButton (tr ("Vytvoriť"), 1, KeyPress (KeyPress::returnKey));
     videoWindow->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*videoWindow, 380);
     videoWindow->enterModalState (true, ModalCallbackFunction::create ([sp, imgs] (int r)
     {
         if (sp == nullptr) return;
@@ -1492,6 +1494,7 @@ void MainComponent::videoDialog()
             if (sp != nullptr) sp->startVideo (imgs, fc.getResult(), s);
         });
     }));
+    kcFocusAlert (*videoWindow);
 }
 
 void MainComponent::startVideo (Array<File> imgs, File music, double secs)
@@ -1540,6 +1543,7 @@ void MainComponent::importDialog()
     importWindow->addButton (tr ("Importovať"), 1, KeyPress (KeyPress::returnKey));
     importWindow->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*importWindow, 380);
     importWindow->enterModalState (true, ModalCallbackFunction::create ([sp, cards, pics] (int r)
     {
         if (sp == nullptr) return;
@@ -1571,6 +1575,7 @@ void MainComponent::importDialog()
             if (sp != nullptr) MessageManager::callAsync ([withTarget, f = fc.getResult()] { withTarget (f); });
         });
     }));
+    kcFocusAlert (*importWindow);
 }
 
 void MainComponent::runImport (const File& source, const File& target, int structure, const String& suffix)
@@ -1693,7 +1698,7 @@ void MainComponent::selectTab (int i)
     if (i < 0 || i >= t.size()) return;
     tabs.setTabs (t, i);
     if (t[i].isDirectory()) openFolder (t[i]);
-    grid.grabKeyboardFocus();
+    focusGrid();
 }
 
 void MainComponent::addTab()
@@ -1702,7 +1707,7 @@ void MainComponent::addTab()
     t.insert (tabs.getCurrent() + 1, grid.getFolder());
     tabs.setTabs (t, tabs.getCurrent() + 1);
     saveTabs();
-    grid.grabKeyboardFocus();
+    focusGrid();
     message (tr ("Nová karta – vyber priečinok v strome · Ctrl+W ju zavrie"));
 }
 
@@ -1898,6 +1903,7 @@ void MainComponent::convertDialog()
     convertWindow->addButton (tr ("Previesť"), 1, KeyPress (KeyPress::returnKey));
     convertWindow->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*convertWindow, 360);
     convertWindow->enterModalState (true, ModalCallbackFunction::create ([sp, files, opts] (int r)
     {
         if (sp == nullptr) return;
@@ -1938,6 +1944,7 @@ void MainComponent::convertDialog()
             });
         });
     }));
+    kcFocusAlert (*convertWindow);
 }
 
 void MainComponent::videoConvertDialog (const Array<File>& videos)
@@ -1956,6 +1963,7 @@ void MainComponent::videoConvertDialog (const Array<File>& videos)
     convertWindow->addButton (tr ("Previesť"), 1, KeyPress (KeyPress::returnKey));
     convertWindow->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*convertWindow, 360);
     convertWindow->enterModalState (true, ModalCallbackFunction::create ([sp, videos] (int r)
     {
         if (sp == nullptr) return;
@@ -1971,6 +1979,7 @@ void MainComponent::videoConvertDialog (const Array<File>& videos)
         o.format = fmt; o.height = heights[jlimit (0, 3, size)]; o.quality = q;
         sp->videoConvertRun (videos, o);
     }));
+    kcFocusAlert (*convertWindow);
 }
 
 void MainComponent::videoConvertRun (const Array<File>& videos, videoconv::Options o)
@@ -1983,6 +1992,7 @@ void MainComponent::videoConvertRun (const Array<File>& videos, videoconv::Optio
     vconvWindow->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     auto cancel = vconvCancel;
     Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*vconvWindow, 380);
     vconvWindow->enterModalState (true, ModalCallbackFunction::create ([sp, cancel] (int)
     {
         if (sp == nullptr || sp->vconvWindow == nullptr) return;   // okno zavrel koniec prevodu
@@ -2008,6 +2018,7 @@ void MainComponent::videoConvertRun (const Array<File>& videos, videoconv::Optio
                 if (! *aliveFlag || self->vconvWindow == nullptr) return;
                 self->vconvName = (n > 1 ? String (i + 1) + "/" + String (n) + ": " : String()) + in.getFileName();
                 self->vconvWindow->setMessage (self->vconvName + "\n" + tr ("Zostáva: ") + tr ("počítam…"));
+                kcLayoutAlert (*self->vconvWindow, 380);
                 self->vconvProgress = (double) i / n;
             });
             String msg;
@@ -2025,6 +2036,7 @@ void MainComponent::videoConvertRun (const Array<File>& videos, videoconv::Optio
                     else t << left << " s";
                     if (n > 1) t << tr (" (toto video)");
                     self->vconvWindow->setMessage (self->vconvName + "\n" + t);
+                    kcLayoutAlert (*self->vconvWindow, 380);
                 });
             }, cancel.get(), msg);
             if (done) { ++ok; made.add (out); } else if (! cancel->load()) err = msg;
@@ -2122,7 +2134,7 @@ void MainComponent::openEditor()
     closeFullscreen();
     editor = std::make_unique<ImageEditor> (f);
     Component::SafePointer<MainComponent> sp (this);
-    editor->onClose = [sp] { MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->editor.reset(); sp->grid.grabKeyboardFocus(); } }); };
+    editor->onClose = [sp] { MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->editor.reset(); sp->focusGrid(); } }); };
     editor->onMessage = [sp] (const String& m, bool err) { if (sp != nullptr) sp->message (m, err); };
     editor->onSaved = [sp] (const File& saved, bool overwritten)
     {
@@ -2130,7 +2142,7 @@ void MainComponent::openEditor()
         if (overwritten) sp->fileChanged (saved);
         else { sp->grid.reload(); sp->grid.selectFile (saved); sp->updateFolderInfo(); }
         sp->message (tr ("Uložené: ") + saved.getFileName());
-        MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->editor.reset(); sp->grid.grabKeyboardFocus(); } });
+        MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->editor.reset(); sp->focusGrid(); } });
     };
     addAndMakeVisible (*editor);
     editor->setBounds (getLocalBounds());
@@ -2386,7 +2398,7 @@ void MainComponent::closeFullscreen()
         videoFull.reset();
         preview.show (grid.getSelectedFile());
         if (auto* top = getTopLevelComponent()) top->toFront (true);
-        grid.grabKeyboardFocus();
+        focusGrid();
         grid.reload();
         return;
     }
@@ -2401,7 +2413,7 @@ void MainComponent::closeFullscreen()
     }
     if (auto* top = getTopLevelComponent())
         top->toFront (true);
-    grid.grabKeyboardFocus();
+    focusGrid();
 }
 
 void MainComponent::stepFullscreen (int dir)
@@ -2532,7 +2544,7 @@ void MainComponent::showSortMenu()
         }
         if (sp->sortBox.getSelectedItemIndex() == r - 1) sp->applySortBox();
         else sp->sortBox.setSelectedItemIndex (r - 1, sendNotificationSync);
-        sp->grid.grabKeyboardFocus();
+        sp->focusGrid();
     });
 }
 
@@ -2728,6 +2740,7 @@ void MainComponent::newFolder()
     w->addButton (tr ("OK"), 1, KeyPress (KeyPress::returnKey));
     w->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*w, 340, false);
     w->enterModalState (true, ModalCallbackFunction::create ([sp, w, dir] (int r)
     {
         const auto n = File::createLegalFileName (w->getTextEditorContents ("n").trim());
@@ -2738,6 +2751,7 @@ void MainComponent::newFolder()
         sp->tree.refreshFolder (dir);
         sp->openFolderIn (sp->activeGrid(), dir, d);
     }), true);
+    kcFocusAlert (*w);
 }
 
 void MainComponent::deleteMarked()
@@ -2786,20 +2800,16 @@ void MainComponent::renameSelected()
     renameWindow->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     // okno vnútri programu, nie samostatné – vždy dostane klávesnicu
     addAndMakeVisible (*renameWindow);
-    renameWindow->setSize (jmin (520, getWidth() - 40), renameWindow->getHeight());
-    if (auto* ed = renameWindow->getTextEditor ("name"))
-        ed->setSize (renameWindow->getWidth() - 50, ed->getHeight());
-    kcCentreAlert (*renameWindow);
-    renameWindow->setCentrePosition (getLocalBounds().getCentre());
 
     Component::SafePointer<MainComponent> sp (this);
     const File live = grid.liveOf (f);
+    kcLayoutAlert (*renameWindow, 400);
     renameWindow->enterModalState (true, ModalCallbackFunction::create ([sp, f, live] (int result)
     {
         if (sp == nullptr) return;
         String newName;
         if (auto* ed = sp->renameWindow->getTextEditor ("name")) newName = ed->getText().trim();
-        MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->renameWindow.reset(); sp->grid.grabKeyboardFocus(); } });
+        MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->renameWindow.reset(); sp->focusGrid(); } });
         if (result != 1 || newName.isEmpty() || newName == f.getFileName()) return;
 
         if (newName.containsAnyOf ("\\/:*?\"<>|"))
@@ -2954,16 +2964,16 @@ void MainComponent::resizeDialog()
     resizeWindow->addButton (tr ("Zmeniť"), 1, KeyPress (KeyPress::returnKey));
     resizeWindow->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
     addAndMakeVisible (*resizeWindow);
-    resizeWindow->setCentrePosition (getLocalBounds().getCentre());
 
     Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*resizeWindow, 380);
     resizeWindow->enterModalState (true, ModalCallbackFunction::create ([sp, files] (int result)
     {
         if (sp == nullptr) return;
         int sizeIdx = 2, modeIdx = 0;
         if (auto* c = sp->resizeWindow->getComboBoxComponent ("size")) sizeIdx = c->getSelectedItemIndex();
         if (auto* c = sp->resizeWindow->getComboBoxComponent ("mode")) modeIdx = c->getSelectedItemIndex();
-        MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->resizeWindow.reset(); sp->grid.grabKeyboardFocus(); } });
+        MessageManager::callAsync ([sp] { if (sp != nullptr) { sp->resizeWindow.reset(); sp->focusGrid(); } });
         if (result != 1) return;
         sp->settings().setValue ("resizeSize", sizeIdx);
         sp->settings().setValue ("resizeMode", modeIdx);
@@ -3031,6 +3041,7 @@ void MainComponent::resizeDialog()
         }
         else run ({});
     }), false);
+    kcFocusAlert (*resizeWindow);
 }
 
 void MainComponent::showContextMenu (Point<int> screenPos)
@@ -3208,6 +3219,7 @@ bool MainComponent::handleSortKey (const KeyPress& key)
 
 bool MainComponent::keyPressed (const KeyPress& key)
 {
+    if (Component::getCurrentlyModalComponent() != nullptr) return false;   // klávesy patria otvorenému oknu
     if (kcMode)   // Korgus Commander má vlastné klávesy (aj keď klávesnicu drží hlavné okno)
         return commander != nullptr && commander->activePanel().keyPressed (key);
     const int k = key.getKeyCode();

@@ -1041,6 +1041,17 @@ void CmdPanel::markByMask (bool mark)
     });
 }
 
+void CmdPanel::unmark (const StringArray& paths, const FtpSession* s)
+{
+    if (marked.empty() || paths.isEmpty() || net || arc != File() || ftp.get() != s) return;
+    std::set<String> p;
+    for (auto& x : paths) p.insert (x);
+    bool changed = false;
+    for (auto& e : entries)
+        if (! e.up && p.count (s != nullptr ? e.rpath : e.file.getFullPathName()) > 0 && marked.erase (e.name) > 0) changed = true;
+    if (changed) repaint();
+}
+
 void CmdPanel::invertMarks()
 {
     for (auto& e : entries)
@@ -1150,6 +1161,7 @@ void CmdPanel::showDriveMenu()
         const auto d = sp->drives[r - 1];
         const auto last = sp->lastPerDrive[d.getFullPathName().toLowerCase()];
         sp->setFolder (last.isDirectory() ? last : d);
+        sp->owner.setActive (*sp);
         sp->grabKeyboardFocus();
     });
 }
@@ -1606,8 +1618,18 @@ void CmdPanel::resized()
 
 void CmdPanel::focusGained (FocusChangeType cause)
 {
-    // po zavretí okna (FTP, dialóg) dá JUCE fokus prvému panelu – to nesmie zmeniť aktívny panel
-    if (cause != focusChangedDirectly) owner.setActive (*this);
+    // klik priamo do panelu ho zapne; inak (klik na spodnú lištu, zavreté okno) dá JUCE fokus vždy ľavému panelu –
+    // to nesmie zmeniť aktívny panel a klávesnica sa mu hneď vráti
+    if (cause == focusChangedByMouseClick && isMouseOver (true)) owner.setActive (*this);
+    if (&owner.activePanel() != this)
+    {
+        Component::SafePointer<CmdPanel> sp (this);
+        MessageManager::callAsync ([sp]
+        {
+            if (sp != nullptr && sp->hasKeyboardFocus (false) && &sp->owner.activePanel() != sp.getComponent())
+                sp->owner.activePanel().grabKeyboardFocus();
+        });
+    }
     repaint();
 }
 
@@ -1616,6 +1638,11 @@ void CmdPanel::focusGained (FocusChangeType cause)
 bool CmdPanel::keyPressed (const KeyPress& key)
 {
     slowRename.stopTimer();
+    if (&owner.activePanel() != this)   // klávesy patria vždy aktívnemu panelu
+    {
+        owner.activePanel().grabKeyboardFocus();
+        return owner.activePanel().keyPressed (key);
+    }
     if (renameEd != nullptr) return false;
     const int k = key.getKeyCode();
     const auto mods = key.getModifiers();
@@ -1643,7 +1670,7 @@ bool CmdPanel::keyPressed (const KeyPress& key)
         if (k == '0' || k == KeyPress::numberPad0) { owner.zoom (0); return true; }
     }
     // * + - (numericka klavesnica): oznacit / odznacit vsetko, oznacit / odznacit podla masky; Windows ich posiela ako znak
-    if ((ch == '*' || ch == '+' || ch == '-') && ! mods.isCtrlDown() && ! mods.isAltDown() && owner.cmdLine.isEmpty())
+    if ((ch == '*' || ch == '+' || ch == '-') && ! mods.isCtrlDown() && ! mods.isAltDown())
     {
         if (ch == '*') invertMarks(); else markByMask (ch == '+');
         return true;
@@ -2015,6 +2042,8 @@ Commander::Commander (PropertiesFile& s) : settings (s)
     cmdLine.setColour (TextEditor::outlineColourId, col::line);
     cmdLine.onReturnKey = [this] { runCommand (cmdLine.getText()); };
     cmdLine.onEscapeKey = [this] { cmdLine.clear(); act->grabKeyboardFocus(); };
+    cmdLine.addKeyListener (&cmdLineKeys);
+    setMouseClickGrabsKeyboardFocus (false);   // klik na spodnú lištu F3–F8 nesmie presunúť klávesnicu
     addAndMakeVisible (cmdLine);
     showHidden = settings.getBoolValue ("kcHidden", false);
     showSystem = settings.getBoolValue ("kcSystem", false);
@@ -2240,7 +2269,12 @@ void Commander::visibilityChanged()
 void Commander::focusActive()
 {
     Component::SafePointer<Commander> sp (this);
-    Timer::callAfterDelay (60, [sp] { if (sp != nullptr && sp->isShowing() && sp->dialogWin == nullptr) sp->act->grabKeyboardFocus(); });
+    Timer::callAfterDelay (60, [sp] { if (sp == nullptr || ! sp->isShowing()) return;
+        if (sp->dialogWin != nullptr) { sp->focusDialog(); return; }                  // otvorený dialóg má prednosť
+        if (Component::getCurrentlyModalComponent() != nullptr) return;               // FTP, hľadanie, ponuka…
+        if (sp->act->hasKeyboardFocus (true)) return;                                 // napr. premenovanie v paneli
+        sp->act->grabKeyboardFocus();
+    });
 }
 
 void Commander::setActive (CmdPanel& p)
@@ -2424,7 +2458,26 @@ void Commander::mouseDown (const MouseEvent& e)
         if (rects[i].contains (e.getPosition())) { fkeys[i].fn(); return; }
 }
 
-bool Commander::keyPressed (const KeyPress& key) { return handleKey (key); }
+bool Commander::keyPressed (const KeyPress& key)
+{
+    // otvorené okno (dialóg, FTP, hľadanie): Tab a F-klávesy z neho nesmú „prepadnúť“ do panelov
+    if (Component::getCurrentlyModalComponent() != nullptr) return false;
+    return handleKey (key);
+}
+
+bool Commander::CmdLineKeys::keyPressed (const KeyPress& key, Component*)
+{
+    const int k = key.getKeyCode();
+    const auto mods = key.getModifiers();
+    if (mods.isCtrlDown() || mods.isAltDown()) return false;
+    const juce_wchar ch = key.getTextCharacter();
+    const bool nav = k == KeyPress::upKey || k == KeyPress::downKey || k == KeyPress::pageUpKey || k == KeyPress::pageDownKey;
+    const bool mark = ch == '*' || ch == '+' || ch == '-' || k == KeyPress::insertKey
+                   || k == KeyPress::numberPadMultiply || k == KeyPress::numberPadAdd || k == KeyPress::numberPadSubtract;
+    if (! nav && ! (mark && owner.cmdLine.isEmpty())) return false;
+    owner.act->grabKeyboardFocus();
+    return owner.act->keyPressed (key);
+}
 
 bool Commander::handleKey (const KeyPress& key)
 {
@@ -2514,14 +2567,9 @@ void Commander::dialog (const String& title, const String& text, const String* e
             b->addKeyListener (&dialogKeys);
         }
     addAndMakeVisible (*dialogWin);
-    dialogWin->setSize (jmin (jmax (560, dialogWin->getWidth()), getWidth() - 40), dialogWin->getHeight());
-    if (auto* ed = dialogWin->getTextEditor ("t"))
-    {
-        ed->setSize (dialogWin->getWidth() - 50, ed->getHeight());
-        ed->selectAll();
-    }
-    kcCentreAlert (*dialogWin);
-    dialogWin->setCentrePosition (getLocalBounds().getCentre());
+    // krátky názov = malé okno, cesta alebo server = širšie
+    const bool path = edit != nullptr && edit->containsAnyOf ("/\\");
+    kcLayoutAlert (*dialogWin, path ? 440 : 340, edit == nullptr);
     shadowDialog();
 
     Component::SafePointer<Commander> sp (this);
@@ -2535,7 +2583,18 @@ void Commander::dialog (const String& title, const String& text, const String* e
         sp->act->grabKeyboardFocus();
         if (done) done (result, t);
     }));
-    highlightButton (0, edit == nullptr);
+    highlightButton (0, false);
+    focusDialog();
+}
+
+// klávesnica patrí políčku (dá sa hneď písať), bez políčka hlavnému tlačidlu
+void Commander::focusDialog()
+{
+    if (dialogWin == nullptr) return;
+    if (auto* f = Component::getCurrentlyFocusedComponent(); f != nullptr && f != dialogWin.get() && dialogWin->isParentOf (f)
+        && (dynamic_cast<TextEditor*> (f) != nullptr || ! dialogWin->containsAnyExtraComponents())) return;
+    if (dialogWin->containsAnyExtraComponents()) { kcFocusAlert (*dialogWin); return; }
+    highlightButton (selButton, true);
 }
 
 void Commander::shadowDialog()
@@ -2576,6 +2635,14 @@ void Commander::highlightButton (int index, bool focus)
 bool Commander::DialogKeys::keyPressed (const KeyPress& key, Component*)
 {
     const int k = key.getKeyCode();
+    // Tab za posledným / pred prvým tlačidlom → späť do políčka
+    if (k == KeyPress::tabKey && owner.dialogWin != nullptr && owner.dialogWin->containsAnyExtraComponents()
+        && owner.selButton == (key.getModifiers().isShiftDown() ? 0 : owner.dialogWin->getNumButtons() - 1))
+    {
+        owner.highlightButton (0, false);
+        kcFocusAlert (*owner.dialogWin);
+        return true;
+    }
     if (k == KeyPress::rightKey || (k == KeyPress::tabKey && ! key.getModifiers().isShiftDown())) { owner.highlightButton (owner.selButton + 1, true); return true; }
     if (k == KeyPress::leftKey || (k == KeyPress::tabKey && key.getModifiers().isShiftDown())) { owner.highlightButton (owner.selButton - 1, true); return true; }
     return false;
@@ -2691,6 +2758,8 @@ void Commander::runCopyMove (Array<File> files, File srcDir, File target, bool m
         if (sp == nullptr) return;
         std::vector<Transfer::Item> items;
         Array<File> none, merged;
+        StringArray sources;
+        for (auto& p : pairs) sources.add (p.from.getFullPathName());
         for (auto& p : pairs) expand (p.from, p.to, items, none, policy, merged);
         if (items.empty()) { sp->message (tr ("Nič sa nezmenilo – všetko už v cieli je.")); return; }
         if (move && sameDrive)
@@ -2701,16 +2770,18 @@ void Commander::runCopyMove (Array<File> files, File srcDir, File target, bool m
             for (auto& it : items)
                 if (it.from.moveFileTo (it.to)) { ++ok; moved.push_back ({ it.from, it.to }); } else failed = it.from.getFileName();
             sp->pushUndo (moved);
-            sp->finishMove (merged, srcPanel);
+            sp->finishMove (merged, srcPanel, sources);
             if (failed.isNotEmpty()) sp->message (tr ("Nepodarilo sa presunúť: ") + failed + tr (" (možno je otvorený v inom programe)"), true);
             else sp->message (tr ("Presunuté: ") + String (ok) + tr (" → ") + target.getFullPathName());
             return;
         }
-        sp->startTransfer (std::move (items), move, [sp, merged, srcPanel, move, target] (Transfer& t)
+        sp->startTransfer (std::move (items), move, [sp, merged, srcPanel, move, target, sources] (Transfer& t)
         {
             if (sp == nullptr) return;
-            if (move) sp->finishMove (merged, srcPanel);
-            else { sp->left.reload(); sp->right.reload(); if (srcPanel != nullptr) srcPanel->clearMarks(); }
+            // po zrušení alebo chybe ostane označené to, čo sa ešte neskopírovalo
+            const bool all = ! t.wasCancelled() && t.error.isEmpty();
+            if (move) sp->finishMove (merged, srcPanel, all ? sources : StringArray());
+            else { if (all) sp->unmarkEverywhere (sources); sp->left.reload(); sp->right.reload(); }
             String m = t.wasCancelled() ? tr ("Zrušené · hotové: ") : (move ? tr ("Presunuté: ") : tr ("Skopírované: "));
             m << String (t.filesCopied()) << tr (" → ") << target.getFullPathName();
             if (t.error.isNotEmpty()) m << String::fromUTF8 (" \xc2\xb7 ") << t.error;
@@ -2729,12 +2800,12 @@ void Commander::runCopyMove (Array<File> files, File srcDir, File target, bool m
             [go] (int r, String) { if (r == 1) go (1); else if (r == 2) go (2); });
 }
 
-void Commander::finishMove (const Array<File>& dirsToRemove, CmdPanel* srcPanel)
+void Commander::finishMove (const Array<File>& dirsToRemove, CmdPanel*, const StringArray& unmarkPaths)
 {
     // zlúčené priečinky zostali prázdne → preč (zmaže sa len prázdny priečinok)
     for (int i = dirsToRemove.size(); --i >= 0;)
         dirsToRemove[i].deleteFile();
-    if (srcPanel != nullptr) srcPanel->clearMarks();
+    unmarkEverywhere (unmarkPaths);
     left.reload();
     right.reload();
 }
@@ -2768,12 +2839,10 @@ namespace
         juce::Rectangle<int> card() const { return getLocalBounds().reduced (M); }
         void paint (Graphics& g) override
         {
-            kcShadow().drawForRectangle (g, card());
-            g.setColour (col::light ? Colour (0xfff6f8fb) : Colour (0xff222a35)); g.fillRect (card());
-            g.setColour (col::line); g.drawRect (card(), 1);
-            auto a = card().reduced (14, 10);
-            g.setColour (col::text); g.setFont (FontOptions (13.5f));
-            g.drawText (title(), a.removeFromTop (22), Justification::centred);
+            kcPaintPopup (g, card());
+            g.setColour (col::text); g.setFont (FontOptions (14.0f));
+            g.drawText (title(), card().removeFromTop (kcHeadH), Justification::centred);
+            auto a = card().withTrimmedTop (kcHeadH).reduced (16, 9);
             g.setFont (FontOptions (12.0f)); g.setColour (col::text.withAlpha (0.85f));
             g.drawText (tr ("Z: ") + from, a.removeFromTop (17), Justification::centredLeft, true);
             g.drawText (tr ("Do: ") + to, a.removeFromTop (17), Justification::centredLeft, true);
@@ -2827,7 +2896,7 @@ void Commander::updateCopyBox()
         cb->onBackground = [sp] { if (sp == nullptr) return; sp->copyInBackground = true; MessageManager::callAsync ([sp] { if (sp != nullptr) sp->copyBox = nullptr; }); };
         copyBox.reset (cb);
         addAndMakeVisible (*cb);
-        cb->setBounds (getLocalBounds().withSizeKeepingCentre (jmin (520 + 2 * CopyBox::M, getWidth()), 214 + 2 * CopyBox::M));
+        cb->setBounds (getLocalBounds().withSizeKeepingCentre (jmin (440 + 2 * CopyBox::M, getWidth()), 220 + 2 * CopyBox::M));
     }
     auto* cb = static_cast<CopyBox*> (copyBox.get());
     String f, t;
@@ -2887,8 +2956,16 @@ void Commander::runQueued()
     MessageManager::callAsync ([sp, next] { if (sp != nullptr) next(); });
 }
 
+void Commander::unmarkFinished()
+{
+    if (transfer != nullptr) unmarkEverywhere (transfer->takeFinished());
+    if (ftpJob != nullptr && ftpUnmark)
+        unmarkEverywhere (ftpJob->takeFinished(), ftpJob->kind() == FtpJob::Kind::Upload ? nullptr : ftpJob->getSession().get());
+}
+
 void Commander::timerCallback()
 {
+    unmarkFinished();
     if (transfer != nullptr)
     {
         if (transfer->isDone())
@@ -3057,7 +3134,7 @@ void Commander::deleteSelection()
     });
 }
 
-void Commander::startFtpJob (std::shared_ptr<FtpSession> s, FtpJob::Kind k, std::vector<FtpJob::Item> its, bool move, std::function<void (FtpJob&)> done)
+void Commander::startFtpJob (std::shared_ptr<FtpSession> s, FtpJob::Kind k, std::vector<FtpJob::Item> its, bool move, std::function<void (FtpJob&)> done, bool unmarkDone)
 {
     const bool bg = autoJob;
     autoJob = false;
@@ -3065,13 +3142,14 @@ void Commander::startFtpJob (std::shared_ptr<FtpSession> s, FtpJob::Kind k, std:
     {
         if (bg) return;   // automatické nahrávanie skúsi znova neskôr
         Component::SafePointer<Commander> sp (this);
-        pending.push_back ([sp, s, k, its, move, done] { if (sp != nullptr) sp->startFtpJob (s, k, its, move, done); });
+        pending.push_back ([sp, s, k, its, move, done, unmarkDone] { if (sp != nullptr) sp->startFtpJob (s, k, its, move, done, unmarkDone); });
         message (tr ("Zaradené do frontu – spustí sa po aktuálnom prenose (vo fronte: ") + String ((int) pending.size()) + ")");
         return;
     }
     if (s == nullptr || its.empty()) return;
     ftpJob = std::make_unique<FtpJob> (std::move (s), k, std::move (its), move);
     ftpDone = std::move (done);
+    ftpUnmark = unmarkDone;
     transferStart = Time::getMillisecondCounterHiRes() * 0.001; copyInBackground = bg;   // okno priebehu uprostred (nie pri automatickom nahrávaní)
     ftpJob->start();
     startTimer (250);
@@ -3103,10 +3181,14 @@ void Commander::remoteCopyMove (bool move)
     CmdPanel* srcP = &src;
     CmdPanel* dstP = &dst;
 
-    auto finished = [sp, srcP, dstP, move] (FtpJob& j)
+    auto sources = std::make_shared<StringArray>();   // všetko, čo bolo vybraté (aj preskočené) – pri úspechu odznačiť
+    const std::shared_ptr<FtpSession> sourceSession = src.isRemote() ? src.session() : nullptr;
+
+    auto finished = [sp, srcP, dstP, move, sources, sourceSession] (FtpJob& j)
     {
         if (sp == nullptr) return;
-        srcP->clearMarks();
+        // po zrušení alebo chybe ostane označené to, čo sa ešte neprenieslo
+        if (! j.wasCancelled() && j.error.isEmpty()) sp->unmarkEverywhere (*sources, sourceSession.get());
         srcP->reload();
         dstP->reload();
         String m = j.wasCancelled() ? tr ("Zrušené · hotové: ")
@@ -3121,6 +3203,7 @@ void Commander::remoteCopyMove (bool move)
     {
         const auto files = src.selection();
         if (files.isEmpty()) return;
+        for (auto& f : files) sources->add (f.getFullPathName());
         const auto s = dst.session();
         const String rdir = dst.remoteDir();
         const String what = files.size() == 1 ? files[0].getFileName().quoted() : items (files.size());
@@ -3142,7 +3225,7 @@ void Commander::remoteCopyMove (bool move)
                     if (overwrite || ! conflicts.contains (f.getFileName()))
                         its.push_back ({ f, FtpSession::join (target, f.getFileName()), f.isDirectory(), f.getSize() });
                 if (its.empty()) { sp->message (tr ("Nič sa nezmenilo – všetko už v cieli je.")); return; }
-                sp->startFtpJob (s, FtpJob::Kind::Upload, std::move (its), move, finished);
+                sp->startFtpJob (s, FtpJob::Kind::Upload, std::move (its), move, finished, true);
             };
             if (conflicts.isEmpty()) { go (true); return; }
             MessageManager::callAsync ([sp, go, conflicts]
@@ -3159,6 +3242,7 @@ void Commander::remoteCopyMove (bool move)
     // zo servera k sebe
     const auto es = src.selectedEntries();
     if (es.empty()) return;
+    for (auto& e : es) sources->add (e.rpath);
     const auto s = src.session();
     const String def = dst.getFolder().getFullPathName();
     const String what = es.size() == 1 ? es[0].name.quoted() : items ((int) es.size());
@@ -3180,7 +3264,7 @@ void Commander::remoteCopyMove (bool move)
                 if (overwrite || ! conflicts.contains (e.name))
                     its.push_back ({ target.getChildFile (e.name), e.rpath, e.dir, e.size });
             if (its.empty()) { sp->message (tr ("Nič sa nezmenilo – všetko už v cieli je.")); return; }
-            sp->startFtpJob (s, FtpJob::Kind::Download, std::move (its), move, finished);
+            sp->startFtpJob (s, FtpJob::Kind::Download, std::move (its), move, finished, true);
         };
         if (conflicts.isEmpty()) { go (true); return; }
         MessageManager::callAsync ([sp, go, conflicts]
@@ -3225,6 +3309,7 @@ void Commander::showFtp()
     addAndMakeVisible (*ftpMgr);
     ftpMgr->setBounds (Rectangle<int> (jmin (FtpManager::preferredWidth(), getWidth()), jmin (FtpManager::preferredHeight(), getHeight())).withCentre (getLocalBounds().getCentre()));
     ftpMgr->enterModalState (true);
+    ftpMgr->focusList();   // šípky a Enter hneď v zozname
 }
 
 void Commander::connectFtp (const FtpConn& c) { connectFtpTo (c, act, c.dir); }
