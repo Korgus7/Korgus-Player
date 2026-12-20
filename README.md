@@ -1,5 +1,13 @@
 # Korgus Player
 
+**Fast media browser for Windows – images, audio, video and file sorting in one app. Free.**
+
+Folder tree, thumbnail grid, image preview (JPG, PNG, GIF, SVG, HEIC, RAW…), video playback (libmpv), audio (WAV, FLAC, MP3, OGG, REX…) and MIDI, and sorting files into folders with keys 1–9.
+
+[Download for Windows](https://github.com/Korgus7/Korgus-Download/raw/main/player/KorgusPlayer-Setup.exe)
+
+![Korgus Player](https://raw.githubusercontent.com/Korgus7/Korgus-Download/main/player/img/grid_en.jpg)
+
 Rýchly multimediálny prehliadač pre Windows (JUCE 8, C++): strom priečinkov, mriežka náhľadov,
 ukážka obrázkov (JPG, PNG, GIF, SVG a cez Windows BMP, TIFF, WebP, ICO, HEIC, RAW…), prehrávanie videí (libmpv-2.dll vedľa programu), zvuku (WAV, W64, AIFF/AIFC, FLAC, OGG, MP3, WMA, REX: .rx2/.rex/.rcy)
 a MIDI (cez syntetizátor Windows) a triedenie súborov klávesmi.
