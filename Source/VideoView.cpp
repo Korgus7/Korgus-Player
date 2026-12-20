@@ -43,6 +43,8 @@ namespace resume
     }
     double volume() { return store().getDoubleValue ("volume", 100.0); }
     void setVolume (double v) { store().setValue ("volume", v); }
+    bool showSubs() { return store().getBoolValue ("showSubs", true); }
+    void setShowSubs (bool b) { store().setValue ("showSubs", b); }
 }
 
 void VideoView::rememberPosition()
@@ -272,6 +274,7 @@ void VideoView::showTracksMenu()
     for (PopupMenu::MenuItemIterator it (audio); it.next();) m.addItem (it.getItem());
     if (audio.getNumItems() == 0) m.addItem (-1, tr ("(žiadna)"), false);
     m.addSectionHeader (tr ("Titulky"));
+    m.addItem (2999, tr ("Zobrazovať titulky"), true, resume::showSubs());
     m.addItem (2000, tr ("Vypnuté"), true, ! subOn);
     for (PopupMenu::MenuItemIterator it (subs); it.next();) m.addItem (it.getItem());
     if (! anySub) m.addItem (-1, tr ("(film nemá titulky – .srt s rovnakým menom vedľa filmu sa načíta sám)"), false);
@@ -289,6 +292,12 @@ void VideoView::showTracksMenu()
                 if (sp != nullptr && fc.getResult().existsAsFile())
                     sp->impl->cmd ({ "sub-add", fc.getResult().getFullPathName().toRawUTF8(), "select" });
             });
+        }
+        else if (r == 2999)
+        {
+            const bool on = ! resume::showSubs();
+            resume::setShowSubs (on);
+            sp->impl->cmd ({ "set", "sub-visibility", on ? "yes" : "no" });
         }
         else if (r >= 2000) sp->impl->cmd ({ "set", "sid", r == 2000 ? "no" : String (r - 2000).toRawUTF8() });
         else if (r >= 1000) sp->impl->cmd ({ "set", "aid", String (r - 1000).toRawUTF8() });
@@ -345,6 +354,7 @@ bool VideoView::ensurePlayer()
     opt ("cursor-autohide", "no");
     opt ("background-color", "#000000");
     opt ("sub-auto", "fuzzy");          // titulky .srt vedľa filmu sa načítajú samy
+    opt ("sub-visibility", resume::showSubs() ? "yes" : "no");   // dá sa vypnúť (napr. údaje z dronu DJI)
     opt ("slang", "sk,slk,slo,cs,cze,ces,en,eng");
     opt ("alang", "sk,slk,slo,cs,cze,ces,en,eng");
     opt ("volume", String (resume::volume()).toRawUTF8());
@@ -456,7 +466,11 @@ void VideoView::timerCallback()
     // klik do videa presunie klávesnicu do okna mpv – vrátime ju programu
     const HWND focus = GetFocus();
     if (focus != nullptr && impl->hwnd != nullptr && (focus == impl->hwnd || IsChild (impl->hwnd, focus)))
+    {
         if (onFocusBack) onFocusBack();
+        Component::SafePointer<VideoView> sp (this);   // v náhľade: na celú obrazovku
+        if (onVideoClick) MessageManager::callAsync ([sp] { if (sp != nullptr && sp->onVideoClick) sp->onVideoClick(); });
+    }
 }
 
 void VideoView::resized()

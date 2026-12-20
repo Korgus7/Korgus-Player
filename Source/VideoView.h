@@ -29,6 +29,7 @@ public:
 
     std::function<void()> onFocusBack;   // mpv si vzal klávesnicu – vrátiť ju programu
     std::function<void()> onFullscreen;
+    std::function<void()> onVideoClick;   // klik do obrazu videa
     std::function<void (const File&)> onSnapshot;
     void seekRelative (double seconds);
     void setStart (double seconds);       // pred open(): začať od času
@@ -76,7 +77,7 @@ private:
     void seekTo (double t);
 };
 
-namespace resume { double get (const File&); void set (const File&, double pos, double dur); double volume(); void setVolume (double); }
+namespace resume { double get (const File&); void set (const File&, double pos, double dur); double volume(); void setVolume (double); bool showSubs(); void setShowSubs (bool); }
 
 // Video na celú obrazovku (Esc/Enter/F11 zavrie, ←/→ posun o 5 s, Shift ±30 s, medzerník pauza)
 class VideoFullscreen : public Component

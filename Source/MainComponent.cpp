@@ -11,6 +11,7 @@
 #include "ImageEdit.h"
 #include "WinImaging.h"
 #include "PhotoInfo.h"
+#include "Archive.h"
 
 namespace kp
 {
@@ -2754,6 +2755,43 @@ void MainComponent::newFolder()
     kcFocusAlert (*w);
 }
 
+void MainComponent::zipMarked()
+{
+    const auto files = grid.withLive (grid.getMarkedFiles());
+    if (files.isEmpty()) return;
+    const auto dir = files.getFirst().getParentDirectory();
+    const String base = files.size() == 1 ? files.getFirst().getFileNameWithoutExtension()
+                                          : (dir.getFileName().isNotEmpty() ? dir.getFileName() : String ("archiv"));
+    auto* w = new AlertWindow (tr ("Zbaliť do ZIP"), String(), MessageBoxIconType::NoIcon, this);
+    w->addTextEditor ("n", base);
+    w->addButton (tr ("Zbaliť"), 1, KeyPress (KeyPress::returnKey));
+    w->addButton (tr ("Zrušiť"), 0, KeyPress (KeyPress::escapeKey));
+    Component::SafePointer<MainComponent> sp (this);
+    kcLayoutAlert (*w, 340, false);
+    w->enterModalState (true, ModalCallbackFunction::create ([sp, w, dir, files] (int r)
+    {
+        String n = File::createLegalFileName (w->getTextEditorContents ("n").trim());
+        if (r != 1 || n.isEmpty() || sp == nullptr) return;
+        if (n.endsWithIgnoreCase (".zip")) n = n.dropLastCharacters (4);
+        auto zip = dir.getChildFile (n + ".zip");
+        for (int i = 2; zip.exists(); ++i) zip = dir.getChildFile (n + " (" + String (i) + ").zip");
+        sp->message (tr ("Balím ") + String (files.size()) + tr (" súborov") + String::fromUTF8 ("\xe2\x80\xa6"));
+        Thread::launch ([sp, dir, files, zip]
+        {
+            String err;
+            archive::createZip (files, dir, zip, nullptr, err);
+            MessageManager::callAsync ([sp, dir, zip, err]
+            {
+                if (sp == nullptr) return;
+                if (err.isNotEmpty() || ! zip.existsAsFile()) { sp->message (err.isNotEmpty() ? err : tr ("Archív sa nepodarilo vytvoriť.")); return; }
+                sp->message (tr ("Zbalené: ") + zip.getFileName());
+                sp->openFolderIn (sp->grid, dir, zip);
+            });
+        });
+    }), true);
+    kcFocusAlert (*w);
+}
+
 void MainComponent::deleteMarked()
 {
     const auto files = grid.withLive (grid.getMarkedFiles());
@@ -3115,6 +3153,7 @@ void MainComponent::showContextMenu (Point<int> screenPos)
     if (! apps.isEmpty()) m.addSubMenu (tr ("Otvoriť v"), with);
     if (one) m.addItem (7, tr ("Ukázať v priečinku"));
     m.addItem (8, tr ("Kopírovať cestu\tCtrl+Shift+C"));
+    m.addItem (22, tr ("Zbaliť do ZIP…"));
     m.addSeparator();
     // veci pre celý priečinok – spolu v podmenu
     PopupMenu dir;
@@ -3159,6 +3198,7 @@ void MainComponent::showContextMenu (Point<int> screenPos)
         else if (r == 17) sp->findSimilarSounds (f);
         else if (r == 5) sp->deleteMarked();
         else if (r == 21) sp->newFolder();
+        else if (r == 22) sp->zipMarked();
         else if (r == 6) f.startAsProcess();
         else if (r == 7) f.revealToUser();
         else if (r == 8)

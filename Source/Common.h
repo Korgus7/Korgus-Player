@@ -94,7 +94,8 @@ inline Kind kindOf (const File& f)
     if (e == ".mid" || e == ".midi" || e == ".kar" || e == ".rmi") return Kind::Midi;
     if (e == ".mp4" || e == ".mkv" || e == ".avi" || e == ".mov" || e == ".wmv" || e == ".webm"
         || e == ".m4v" || e == ".mpg" || e == ".mpeg" || e == ".ts" || e == ".m2ts" || e == ".mts"
-        || e == ".3gp" || e == ".flv" || e == ".vob" || e == ".ogv") return Kind::Video;
+        || e == ".3gp" || e == ".flv" || e == ".vob" || e == ".ogv"
+        || e == ".lrf") return Kind::Video;   // .lrf = náhľadové video z DJI (MP4)
     if (e == ".ttf" || e == ".otf" || e == ".ttc") return Kind::Font;
     if (e == ".pdf" || e == ".ai") return Kind::Pdf;
     if (e == ".txt" || e == ".md" || e == ".markdown" || e == ".log" || e == ".ini" || e == ".cfg" || e == ".conf"

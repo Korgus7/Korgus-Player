@@ -9,6 +9,10 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Zbaliť do ZIP…", "Pack to ZIP…" },
+        { "Balím ", "Packing " },
+        { "Archív sa nepodarilo vytvoriť.", "The archive could not be created." },
+        { "Zobrazovať titulky", "Show subtitles" },
         { " (prvých 50000)", " (first 50000)" },
         { " · zrušené", " · cancelled" },
         { " úroveň", " level" },

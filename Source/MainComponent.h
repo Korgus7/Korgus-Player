@@ -91,6 +91,7 @@ private:
     void undo();
     void deleteMarked();
     void newFolder();
+    void zipMarked();   // označené súbory do ZIP vedľa nich
     bool viewFromKc = false;
     File viewedFromKc;   // subor otvoreny cez F3 z Commandera   // Player otvoreny cez F3 v Commanderi   // novy priecinok v aktualnom priecinku
     void renameSelected();

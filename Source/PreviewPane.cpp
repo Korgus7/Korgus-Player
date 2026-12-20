@@ -57,6 +57,7 @@ PreviewPane::PreviewPane (ThumbCache& t, ImageCache& ic, AudioPlayer& p) : thumb
         video = std::make_unique<VideoView>();
         video->onFocusBack = [this] { if (onFocusBack) onFocusBack(); };
         video->onFullscreen = [this] { if (onVideoFullscreen) onVideoFullscreen(); };
+        video->onVideoClick = [this] { if (onVideoFullscreen) onVideoFullscreen(); };
         video->onSnapshot = [this] (const File& out) { if (onSnapshot) onSnapshot (out); };
         video->onFileCreated = [this] (const File& out, const String& msg) { if (onFileCreated) onFileCreated (out, msg); };
         addChildComponent (*video);
