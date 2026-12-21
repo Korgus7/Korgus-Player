@@ -858,7 +858,7 @@ void FileGrid::paintCell (Graphics& g, int index, Rectangle<int> r)
     g.drawFittedText (e.name, r.reduced (6, 0).removeFromBottom (nameH).withTrimmedBottom (4), Justification::centred, 2, 1.0f);
     {
         auto top = r.reduced (6).removeFromTop (16);
-        if (meta != nullptr && (meta->get (e.file).rating > 0 || meta->get (e.file).label > 0))
+        if (false)   // hodnotenie a štítky sa už nezobrazujú
         {
             g.setColour (Colours::black.withAlpha (0.45f));
             g.fillRoundedRectangle (top.toFloat(), radius);
@@ -907,8 +907,7 @@ void FileGrid::paintRow (Graphics& g, int index, Rectangle<int> r)
         else paintIcon (g, e, ia, true);
     }
     nameArea.removeFromLeft (6);
-    if (meta != nullptr && (meta->get (e.file).rating > 0 || meta->get (e.file).label > 0))
-        paintMeta (g, e.file, nameArea.removeFromRight (90), true);
+    // (hodnotenie a štítky sa už nezobrazujú)
     if (e.live != File())
     {
         g.setColour (dimCol);
@@ -1131,11 +1130,17 @@ void FileGrid::Content::mouseDrag (const MouseEvent& e)
     dragging = true;
     clearOnUp = false;
 
-    // ťahanie súborov do iných programov (DAW, Prieskumník) – kopíruje sa
+    // ťahanie súborov do iných programov a do Prieskumníka – ako vo Windows
+    // (ten istý disk = presun, iný disk = kópia, Ctrl / Shift to zmení); potom obnoviť zoznam
     StringArray paths;
     for (auto& f : owner.withLive (owner.getMarkedFiles())) paths.add (f.getFullPathName());
+    Component::SafePointer<FileGrid> gp (&owner);
     if (! paths.isEmpty())
-        DragAndDropContainer::performExternalDragDropOfFiles (paths, false, this);
+        DragAndDropContainer::performExternalDragDropOfFiles (paths, true, this, [gp, paths]
+        {
+            if (gp == nullptr) return;
+            for (auto& p : paths) if (! File (p).exists()) { gp->reload(); break; }
+        });
 }
 
 void FileGrid::Content::mouseUp (const MouseEvent&)

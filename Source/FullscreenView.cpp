@@ -353,6 +353,7 @@ void FullscreenView::mouseDoubleClick (const MouseEvent& e)
 
 void FullscreenView::mouseDown (const MouseEvent&)
 {
+    grabKeyboardFocus();   // šípky zase fungujú
     dragStartCentre = centre;
 }
 

@@ -9,6 +9,14 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Vystrihnúť\tCtrl+X", "Cut\tCtrl+X" },
+        { "Kopírovať\tCtrl+C", "Copy\tCtrl+C" },
+        { "Vložiť\tCtrl+V", "Paste\tCtrl+V" },
+        { "Schránka je obsadená iným programom, skús znova.", "The clipboard is busy in another program, try again." },
+        { "Vystrihnuté: ", "Cut: " },
+        { "Skopírované do schránky: ", "Copied to clipboard: " },
+        { " · Ctrl+V vloží do iného priečinka", " · Ctrl+V pastes into another folder" },
+        { "V schránke nie sú žiadne súbory.", "There are no files in the clipboard." },
         { "Zbaliť do ZIP…", "Pack to ZIP…" },
         { "Balím ", "Packing " },
         { "Archív sa nepodarilo vytvoriť.", "The archive could not be created." },

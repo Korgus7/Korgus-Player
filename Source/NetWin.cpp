@@ -282,4 +282,82 @@ double processAgeMs() { return 0; }
 int driveKind (char) { return 0; }
 int ejectDrive (char) { return 1; }
 #endif
+
+#ifdef _WIN32
+namespace
+{
+    struct KpDropFiles { DWORD pFiles; POINT pt; BOOL fNC; BOOL fWide; };   // = DROPFILES
+    UINT dropEffectFormat() { return RegisterClipboardFormatW (L"Preferred DropEffect"); }
+
+    bool openClip (HWND h)
+    {
+        for (int i = 0; i < 10; ++i)   // schránku môže mať chvíľu otvorenú iný program
+        {
+            if (OpenClipboard (h)) return true;
+            Sleep (20);
+        }
+        return false;
+    }
+}
+
+bool setClipboardFiles (void* hwnd, const std::vector<std::string>& paths, bool cut)
+{
+    if (paths.empty() || ! openClip ((HWND) hwnd)) return false;
+    EmptyClipboard();
+    std::wstring all;
+    for (auto& p : paths) { all += wide (p); all.push_back (L'\0'); }
+    all.push_back (L'\0');
+    bool ok = false;
+    if (HGLOBAL h = GlobalAlloc (GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof (KpDropFiles) + all.size() * sizeof (wchar_t)))
+    {
+        auto* df = (KpDropFiles*) GlobalLock (h);
+        df->pFiles = sizeof (KpDropFiles);
+        df->fWide = TRUE;
+        std::memcpy ((char*) df + sizeof (KpDropFiles), all.data(), all.size() * sizeof (wchar_t));
+        GlobalUnlock (h);
+        ok = SetClipboardData (CF_HDROP, h) != nullptr;
+        if (! ok) GlobalFree (h);
+    }
+    if (HGLOBAL he = GlobalAlloc (GMEM_MOVEABLE, sizeof (DWORD)))
+    {
+        *(DWORD*) GlobalLock (he) = cut ? 2u : 5u;   // DROPEFFECT_MOVE : COPY | LINK
+        GlobalUnlock (he);
+        if (SetClipboardData (dropEffectFormat(), he) == nullptr) GlobalFree (he);
+    }
+    CloseClipboard();
+    return ok;
+}
+
+bool getClipboardFiles (std::vector<std::string>& out, bool& cut)
+{
+    out.clear();
+    cut = false;
+    if (! IsClipboardFormatAvailable (CF_HDROP) || ! openClip (nullptr)) return false;
+    if (HANDLE h = GetClipboardData (CF_HDROP))
+    {
+        const auto hd = (HDROP) h;
+        const UINT n = DragQueryFileW (hd, 0xFFFFFFFF, nullptr, 0);
+        for (UINT i = 0; i < n; ++i)
+        {
+            const UINT len = DragQueryFileW (hd, i, nullptr, 0);
+            std::vector<wchar_t> w ((size_t) len + 1, L'\0');
+            DragQueryFileW (hd, i, w.data(), len + 1);
+            out.push_back (toUtf8 (w.data()));
+        }
+    }
+    if (HANDLE he = GetClipboardData (dropEffectFormat()))
+        if (auto* p = (DWORD*) GlobalLock (he)) { cut = (*p & 2u) != 0; GlobalUnlock (he); }
+    CloseClipboard();
+    return ! out.empty();
+}
+
+void clearClipboard (void* hwnd)
+{
+    if (openClip ((HWND) hwnd)) { EmptyClipboard(); CloseClipboard(); }
+}
+#else
+bool setClipboardFiles (void*, const std::vector<std::string>&, bool) { return false; }
+bool getClipboardFiles (std::vector<std::string>& p, bool& c) { p.clear(); c = false; return false; }
+void clearClipboard (void*) {}
+#endif
 }

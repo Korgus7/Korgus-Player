@@ -92,6 +92,11 @@ private:
     void deleteMarked();
     void newFolder();
     void zipMarked();   // označené súbory do ZIP vedľa nich
+    void showOnMyMonitor (Component& c);   // celá obrazovka na monitore, kde je Player
+    void clipboardMarked (bool cut);       // Ctrl+C / Ctrl+X – súbory do schránky Windows
+    void pasteFiles();                     // Ctrl+V – súbory zo schránky do priečinka
+    void dropFilesTo (const Array<File>& files, const File& dir);   // ako vo Windows: ten istý disk = presun, iný = kópia
+    void reloadGrids();
     bool viewFromKc = false;
     File viewedFromKc;   // subor otvoreny cez F3 z Commandera   // Player otvoreny cez F3 v Commanderi   // novy priecinok v aktualnom priecinku
     void renameSelected();

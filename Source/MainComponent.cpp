@@ -12,6 +12,7 @@
 #include "WinImaging.h"
 #include "PhotoInfo.h"
 #include "Archive.h"
+#include "NetWin.h"
 
 namespace kp
 {
@@ -201,8 +202,7 @@ MainComponent::MainComponent (const String& commandLine)
     addAndMakeVisible (searchBox);
 
     typeBox.addItemList ({ tr ("Všetko"), tr ("Obrázky"), tr ("Zvuk"), tr ("Video"),
-                           tr ("Dokumenty"), tr ("3D a CAD"), tr ("Priečinky"),
-                           tr ("S hodnotením ★"), tr ("So štítkom") }, 1);
+                           tr ("Dokumenty"), tr ("3D a CAD"), tr ("Priečinky") }, 1);
     typeBox.setSelectedItemIndex (0, dontSendNotification);
     typeBox.setTooltip (tr ("Zobraziť len vybraný typ súborov"));
     typeBox.setWantsKeyboardFocus (false);
@@ -916,12 +916,12 @@ void MainComponent::filesDropped (const StringArray& paths, int x, int y)
         const auto f = g.fileAt (g.getLocalPoint (this, pt));
         return f.isDirectory() ? f : g.getFolder();   // na priečinok v zozname → do neho
     };
-    if (grid.isVisible() && grid.getBounds().contains (pt) && ! grid.isListMode()) { copyDroppedTo (files, dirFor (grid)); return; }
-    if (dual && grid2.isVisible() && dualHolder.getBounds().contains (pt)) { copyDroppedTo (files, dirFor (grid2)); return; }
+    if (grid.isVisible() && grid.getBounds().contains (pt) && ! grid.isListMode()) { dropFilesTo (files, dirFor (grid)); return; }
+    if (dual && grid2.isVisible() && dualHolder.getBounds().contains (pt)) { dropFilesTo (files, dirFor (grid2)); return; }
     if (tree.isVisible() && tree.getBounds().contains (pt))
     {
         const auto d = tree.folderAt (tree.getLocalPoint (this, pt));
-        if (d.isDirectory()) { copyDroppedTo (files, d); return; }
+        if (d.isDirectory()) { dropFilesTo (files, d); return; }
     }
     // inde v okne (náhľad, prehrávač, horná lišta) → otvoriť pretiahnutý súbor
     const auto& f = files[0];
@@ -931,42 +931,86 @@ void MainComponent::filesDropped (const StringArray& paths, int x, int y)
 
 void MainComponent::copyDroppedTo (const Array<File>& files, const File& dir)
 {
+    // kopírovanie bez otázky (ako Prieskumník); do toho istého priečinka vznikne kópia „názov (2)“
+    if (! dir.isDirectory()) return;
+    std::vector<Transfer::Item> items;
+    for (auto& f : files)
+    {
+        if (f.isDirectory() && (dir == f || dir.isAChildOf (f))) { message (tr ("Priečinok sa nedá kopírovať sám do seba."), true); return; }
+        auto dest = dir.getChildFile (f.getFileName());
+        if (dest.exists()) dest = dir.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension(), true);
+        items.push_back ({ f, dest });
+    }
+    if (items.empty()) return;
+    const File last = items.back().to;
+    Component::SafePointer<MainComponent> sp (this);
+    startTransfer (std::move (items), false, [sp, dir, last] (Transfer& t)
+    {
+        if (sp == nullptr) return;
+        if (sp->grid.getFolder() == dir) sp->grid.setFolder (dir, last);
+        if (sp->grid2.getFolder() == dir) sp->grid2.reload();
+        sp->tree.refreshFolder (dir);
+        sp->updateFolderInfo();
+        String m = (t.wasCancelled() ? tr ("Kopírovanie zrušené · skopírované: ") : tr ("Skopírované: "))
+                   + String (t.filesCopied()) + tr (" → ") + dir.getFileName();
+        if (t.error.isNotEmpty()) m << " · " << t.error;
+        sp->message (m, t.error.isNotEmpty());
+    });
+}
+
+void MainComponent::reloadGrids()
+{
+    grid.reload();
+    if (dual) grid2.reload();
+    updateFolderInfo();
+}
+
+void MainComponent::dropFilesTo (const Array<File>& files, const File& dir)
+{
     if (! dir.isDirectory()) return;
     Array<File> todo;
+    for (auto& f : files) if (f.getParentDirectory() != dir) todo.add (f);   // pustené tam, kde už sú = nič
+    if (todo.isEmpty()) return;
+    // ako vo Windows: Ctrl = kopírovať, Shift = presunúť, inak ten istý disk = presun, iný disk = kópia
+    const auto mods = ModifierKeys::getCurrentModifiersRealtime();
+    const bool move = mods.isCtrlDown() ? false
+                    : mods.isShiftDown() ? true
+                    : Transfer::rootOf (todo.getFirst()) == Transfer::rootOf (dir);
+    if (! move) { copyDroppedTo (todo, dir); return; }
+    moveFilesTo (todo, dir, activeGrid());
+    reloadGrids();
+}
+
+void MainComponent::clipboardMarked (bool cut)
+{
+    auto& g = activeGrid();
+    const auto files = g.withLive (g.getMarkedFiles());
+    if (files.isEmpty()) return;
+    std::vector<std::string> v;
+    for (auto& f : files) v.push_back (f.getFullPathName().toStdString());
+    void* hwnd = getPeer() != nullptr ? getPeer()->getNativeHandle() : nullptr;
+    if (! netwin::setClipboardFiles (hwnd, v, cut)) { message (tr ("Schránka je obsadená iným programom, skús znova."), true); return; }
+    message ((cut ? tr ("Vystrihnuté: ") : tr ("Skopírované do schránky: ")) + String (files.size())
+             + tr (" · Ctrl+V vloží do iného priečinka"));
+}
+
+void MainComponent::pasteFiles()
+{
+    std::vector<std::string> v;
+    bool cut = false;
+    if (! netwin::getClipboardFiles (v, cut)) { message (tr ("V schránke nie sú žiadne súbory."), true); return; }
+    Array<File> files;
+    for (auto& p : v) { const File f (String::fromUTF8 (p.c_str())); if (f.exists()) files.add (f); }
+    auto& g = activeGrid();
+    const File dir = g.getFolder();
+    if (files.isEmpty() || ! dir.isDirectory() || g.isListMode()) return;
+    if (! cut) { copyDroppedTo (files, dir); return; }
+    Array<File> todo;
     for (auto& f : files) if (f.getParentDirectory() != dir) todo.add (f);
-    if (todo.isEmpty()) { if (files.size() == 1 && grid.getFolder() == dir) grid.setFolder (dir, files[0]); return; }   // už tu je
-    for (auto& f : todo)
-        if (f.isDirectory() && (dir == f || dir.isAChildOf (f))) { message (tr ("Priečinok sa nedá kopírovať sám do seba."), true); return; }
-    const String what = todo.size() == 1 ? todo[0].getFileName().quoted() : String (todo.size()) + tr (" súborov");
-    Component::SafePointer<MainComponent> sp (this);
-    AlertWindow::showAsync (MessageBoxOptions().withTitle (tr ("Kopírovať"))
-                                .withMessage (tr ("Kopírovať ") + what + tr (" do:") + "\n" + dir.getFullPathName())
-                                .withButton (tr ("Kopírovať")).withButton (tr ("Zrušiť"))
-                                .withAssociatedComponent (this),
-                            [sp, todo, dir] (int r)
-    {
-        if (sp == nullptr || r != 1) return;
-        std::vector<Transfer::Item> items;
-        for (auto& f : todo)
-        {
-            auto dest = dir.getChildFile (f.getFileName());
-            if (dest.exists()) dest = dir.getNonexistentChildFile (f.getFileNameWithoutExtension(), f.getFileExtension(), true);
-            items.push_back ({ f, dest });
-        }
-        const File last = items.back().to;
-        sp->startTransfer (std::move (items), false, [sp, dir, last] (Transfer& t)
-        {
-            if (sp == nullptr) return;
-            if (sp->grid.getFolder() == dir) sp->grid.setFolder (dir, last);
-            if (sp->grid2.getFolder() == dir) sp->grid2.reload();
-            sp->tree.refreshFolder (dir);
-            sp->updateFolderInfo();
-            String m = (t.wasCancelled() ? tr ("Kopírovanie zrušené · skopírované: ") : tr ("Skopírované: "))
-                       + String (t.filesCopied()) + tr (" → ") + dir.getFileName();
-            if (t.error.isNotEmpty()) m << " · " << t.error;
-            sp->message (m, t.error.isNotEmpty());
-        });
-    });
+    if (todo.isEmpty()) return;
+    moveFilesTo (todo, dir, g);
+    netwin::clearClipboard (getPeer() != nullptr ? getPeer()->getNativeHandle() : nullptr);   // vystrihnuté sa vkladá len raz
+    reloadGrids();
 }
 
 // ---------------------------------------------------------------- navigácia
@@ -1450,9 +1494,7 @@ void MainComponent::openCompare()
                      + tr (" – Del ju dá do koša, číslo 1–9 ju presunie"));
         close();
     };
-    compare->addToDesktop (0);
-    compare->setVisible (true);
-    Desktop::getInstance().setKioskModeComponent (compare.get(), false);
+    showOnMyMonitor (*compare);
     compare->grabKeyboardFocus();
 }
 
@@ -2069,17 +2111,13 @@ void MainComponent::exportList()
     message (tr ("Pripravujem zoznam ") + String (files.size()) + tr (" súborov…"));
     Component::SafePointer<MainComponent> sp (this);
     auto* audio = &audioInfo;
-    auto* metaStore = &meta;
-    // hodnotenia sa čítajú tu (hlavné vlákno), zvuk na pozadí
-    StringArray stars;
-    for (auto& f : files) stars.add (String (metaStore->get (f).rating));
-    Thread::launch ([sp, files, out, audio, stars]
+    Thread::launch ([sp, files, out, audio]
     {
         auto q = [] (String s) { return "\"" + s.replace ("\"", "\"\"") + "\""; };
         String csv;
         const String sep = ";";
         csv << q (tr ("Názov")) << sep << q (tr ("Typ")) << sep << q (tr ("Veľkosť (kB)")) << sep << q (tr ("Dĺžka")) << sep
-            << "BPM" << sep << q (tr ("Tónina")) << sep << q (tr ("Formát")) << sep << q (tr ("Hodnotenie")) << sep << q (tr ("Zmenené")) << "\r\n";
+            << "BPM" << sep << q (tr ("Tónina")) << sep << q (tr ("Formát")) << sep << q (tr ("Zmenené")) << "\r\n";
         for (int i = 0; i < files.size(); ++i)
         {
             const auto& f = files[i];
@@ -2098,7 +2136,7 @@ void MainComponent::exportList()
             }
             csv << q (f.getFileName()) << sep << q (f.getFileExtension().trimCharactersAtStart (".").toUpperCase()) << sep
                 << String ((f.getSize() + 512) / 1024) << sep << q (len) << sep << bpm << sep << q (key) << sep << q (fmt) << sep
-                << (stars[i] == "0" ? String() : stars[i]) << sep << q (f.getLastModificationTime().formatted ("%d.%m.%Y %H:%M")) << "\r\n";
+                << q (f.getLastModificationTime().formatted ("%d.%m.%Y %H:%M")) << "\r\n";
         }
         // UTF-8 s BOM – Excel potom správne ukáže diakritiku
         MemoryOutputStream mo;
@@ -2338,11 +2376,25 @@ void MainComponent::openFullscreen()
     fullscreen->onRotate = [this] (bool cw) { rotateMarked (cw); };
     fullscreen->onPickMusic = [this] { pickSlideshowMusic(); };
 
-    fullscreen->addToDesktop (0);
-    fullscreen->setVisible (true);
-    Desktop::getInstance().setKioskModeComponent (fullscreen.get(), false);
+    showOnMyMonitor (*fullscreen);
     fullscreen->grabKeyboardFocus();
     selectionChanged (grid.getSelectedFile());
+}
+
+// celá obrazovka vždy na monitore, kde je okno Playera (nie na inom)
+void MainComponent::showOnMyMonitor (Component& c)
+{
+    const auto& displays = Desktop::getInstance().getDisplays();
+    const auto* d = displays.getDisplayForRect (getScreenBounds());
+    if (d == nullptr) d = displays.getPrimaryDisplay();
+    const auto area = d != nullptr ? d->totalArea : getScreenBounds();
+    c.setBounds (area);
+    c.addToDesktop (0);
+    c.setBounds (area);
+    c.setVisible (true);
+    Desktop::getInstance().setKioskModeComponent (&c, false);
+    c.setBounds (area);
+    c.toFront (true);
 }
 
 void MainComponent::openDocFullscreen()
@@ -2363,9 +2415,7 @@ void MainComponent::openDocFullscreen()
         MessageManager::callAsync ([sp] { if (sp != nullptr) sp->closeFullscreen(); });
     };
     docFullscreen->onOtherKey = [this] (const KeyPress& key) { return handleSortKey (key); };
-    docFullscreen->addToDesktop (0);
-    docFullscreen->setVisible (true);
-    Desktop::getInstance().setKioskModeComponent (docFullscreen.get(), false);
+    showOnMyMonitor (*docFullscreen);
     docFullscreen->grabKeyboardFocus();
     selectionChanged (grid.getSelectedFile());
 }
@@ -2385,9 +2435,7 @@ void MainComponent::openVideoFullscreen()
         sp->message (out.existsAsFile() ? tr ("Snímka uložená: ") + out.getFileName()
                                         : tr ("Snímku sa nepodarilo uložiť."), ! out.existsAsFile());
     };
-    videoFull->addToDesktop (0);
-    videoFull->setVisible (true);
-    Desktop::getInstance().setKioskModeComponent (videoFull.get(), false);
+    showOnMyMonitor (*videoFull);
     videoFull->start_();
 }
 
@@ -2502,7 +2550,7 @@ void MainComponent::showFilterMenu()
     PopupMenu m;
     for (int i = 0; i < typeBox.getNumItems(); ++i)
     {
-        if (i == 6) m.addSeparator();   // priečinky, hodnotenie, štítok
+        if (i == 6) m.addSeparator();   // priečinky
         m.addItem (i + 1, typeBox.getItemText (i), true, typeBox.getSelectedItemIndex() == i);
     }
     Component::SafePointer<MainComponent> sp (this);
@@ -2626,7 +2674,8 @@ bool MainComponent::moveFilesTo (const Array<File>& files, const File& dir, File
             Batch b;
             for (auto& it : t.completed) { afterMoved (it.from, it.to, *src); b.push_back ({ it.from, it.to }); }
             if (! b.empty()) { undoStack.push_back (b); if (undoStack.size() > 200) undoStack.erase (undoStack.begin()); }
-            if (dual) (src == &grid ? grid2 : grid).reload();
+            grid.reload();
+            if (dual) grid2.reload();
             tree.refreshFolder (dir);
             updateFolderInfo();
             String m = (t.wasCancelled() ? tr ("Presun zrušený · presunuté: ") : tr ("Presunuté: "))
@@ -3133,25 +3182,15 @@ void MainComponent::showContextMenu (Point<int> screenPos)
     else m.addItem (9, tr ("Hromadne premenovať…\tCtrl+F2"));
     m.addItem (5, tr ("Do koša\tDel"));
     m.addSeparator();
-    PopupMenu stars, labels;
-    for (int i = 5; i >= 1; --i) stars.addItem (200 + i, String::repeatedString (tr ("★"), i) + tr ("\tAlt+") + String (i));
-    stars.addItem (200, tr ("Bez hodnotenia\tAlt+0"));
-    for (int i = 1; i <= MetaStore::numLabels; ++i)
-    {
-        Image dot (Image::ARGB, 14, 14, true);
-        { Graphics dg (dot); dg.setColour (MetaStore::labelColour (i)); dg.fillEllipse (1, 1, 12, 12); }
-        labels.addItem (PopupMenu::Item (MetaStore::labelName (i)).setID (300 + i).setImage (std::make_unique<DrawableImage> (dot)));
-    }
-    labels.addItem (300, MetaStore::labelName (0));
-    m.addSubMenu (tr ("Hodnotenie"), stars);
-    m.addSubMenu (tr ("Farebný štítok"), labels);
-    m.addSeparator();
     if (one && ! f.isDirectory()) m.addItem (6, tr ("Otvoriť v predvolenom programe"));
     PopupMenu with;
     const auto apps = one && ! f.isDirectory() ? win::openWithApps (f) : StringArray();
     for (int i = 0; i < apps.size(); ++i) with.addItem (100 + i, apps[i]);
     if (! apps.isEmpty()) m.addSubMenu (tr ("Otvoriť v"), with);
     if (one) m.addItem (7, tr ("Ukázať v priečinku"));
+    m.addItem (23, tr ("Vystrihnúť\tCtrl+X"));
+    m.addItem (24, tr ("Kopírovať\tCtrl+C"));
+    m.addItem (25, tr ("Vložiť\tCtrl+V"));
     m.addItem (8, tr ("Kopírovať cestu\tCtrl+Shift+C"));
     m.addItem (22, tr ("Zbaliť do ZIP…"));
     m.addSeparator();
@@ -3199,6 +3238,9 @@ void MainComponent::showContextMenu (Point<int> screenPos)
         else if (r == 5) sp->deleteMarked();
         else if (r == 21) sp->newFolder();
         else if (r == 22) sp->zipMarked();
+        else if (r == 23) sp->clipboardMarked (true);
+        else if (r == 24) sp->clipboardMarked (false);
+        else if (r == 25) sp->pasteFiles();
         else if (r == 6) f.startAsProcess();
         else if (r == 7) f.revealToUser();
         else if (r == 8)
@@ -3231,8 +3273,6 @@ bool MainComponent::handleSortKey (const KeyPress& key)
     if (k >= '1' && k <= '9') digit = k - '1';
     else if (k >= KeyPress::numberPad1 && k <= KeyPress::numberPad9) digit = k - KeyPress::numberPad1;
 
-    if (digit >= 0 && mods.isAltDown() && digit <= 4) { setRatingMarked (digit + 1); return true; }
-    if ((k == '0' || k == KeyPress::numberPad0) && mods.isAltDown()) { setRatingMarked (0); return true; }
     if (digit >= 0 && ! mods.isAltDown())
     {
         if (mods.isCtrlDown()) setTarget (digit, grid.getFolder());
@@ -3270,6 +3310,12 @@ bool MainComponent::keyPressed (const KeyPress& key)
     if (k == KeyPress::escapeKey && grid.isListMode()) { goUp(); return true; }
     if (k == KeyPress::F9Key) { setDual (! dual); return true; }
     if (mods.isCtrlDown() && mods.isShiftDown() && (k == 'c' || k == 'C')) { copyMarkedPaths(); return true; }
+    if (mods.isCtrlDown() && ! mods.isShiftDown() && ! mods.isAltDown())   // schránka ako v Prieskumníku
+    {
+        if (k == 'c' || k == 'C') { clipboardMarked (false); return true; }
+        if (k == 'x' || k == 'X') { clipboardMarked (true); return true; }
+        if (k == 'v' || k == 'V') { pasteFiles(); return true; }
+    }
     if (mods.isCtrlDown() && (k == 't' || k == 'T')) { addTab(); return true; }
     if (mods.isCtrlDown() && (k == 'w' || k == 'W')) { closeTab (tabs.getCurrent()); return true; }
     if (mods.isCtrlDown() && k == KeyPress::tabKey)

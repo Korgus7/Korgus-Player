@@ -1008,7 +1008,7 @@ void PreviewPane::paint (Graphics& g)
         auto infoRow = ia.removeFromTop (18);
         chips.clear();
         std::vector<Chip> metaChips;
-        if (meta != nullptr && ! current.isDirectory())
+        if (false)   // hodnotenie a farebné štítky sa už nezobrazujú
         {
             // hviezdičky a farebné štítky (klik nastaví)
             const auto m = meta->get (current);
