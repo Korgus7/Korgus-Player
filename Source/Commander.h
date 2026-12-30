@@ -475,6 +475,7 @@ private:
     std::unique_ptr<Transfer> transfer;
     std::function<void (Transfer&)> transferDone;
     std::unique_ptr<Component> copyBox;   // okno priebehu kopirovania (ako v Total Commanderi)
+    TcButton fgButton;                    // kopírovanie na pozadí → späť do popredia (ako v TC)
     double transferStart = 0; bool copyInBackground = false, autoJob = false;
     void updateCopyBox();
     void timerCallback() override;

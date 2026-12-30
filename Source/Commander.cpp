@@ -2044,6 +2044,16 @@ Commander::Commander (PropertiesFile& s) : settings (s)
     cmdLine.addKeyListener (&cmdLineKeys);
     setMouseClickGrabsKeyboardFocus (false);   // klik na spodnú lištu F3–F8 nesmie presunúť klávesnicu
     addAndMakeVisible (cmdLine);
+    fgButton.setButtonText (tr ("Do popredia"));
+    fgButton.setWantsKeyboardFocus (false);
+    fgButton.onClick = [this]
+    {
+        copyInBackground = false;
+        fgButton.setVisible (false);
+        transferStart = Time::getMillisecondCounterHiRes() * 0.001 - 1.0;   // okno priebehu hneď (bez čakania 0,4 s)
+        updateCopyBox();
+    };
+    addChildComponent (fgButton);
     showHidden = settings.getBoolValue ("kcHidden", false);
     showSystem = settings.getBoolValue ("kcSystem", false);
     addAndMakeVisible (left);
@@ -2432,6 +2442,7 @@ void Commander::paint (Graphics& g)
 void Commander::resized()
 {
     auto r = getLocalBounds();
+    fgButton.setBounds (getWidth() - 116, getHeight() - fbarH - msgH + 2, 110, msgH - 4);
     r.removeFromBottom (fbarH + msgH);
     {
         auto c = r.removeFromBottom (cmdH()).reduced (2, 2);
@@ -2964,6 +2975,11 @@ void Commander::unmarkFinished()
 
 void Commander::timerCallback()
 {
+    {
+        // kopírovanie na pozadí: tlačidlo „Do popredia“ vpravo v riadku správ
+        const bool bg = copyInBackground && (transfer != nullptr || (ftpJob != nullptr && ftpJob->kind() != FtpJob::Kind::Delete));
+        if (fgButton.isVisible() != bg) { fgButton.setVisible (bg); if (bg) fgButton.toFront (false); }
+    }
     unmarkFinished();
     if (transfer != nullptr)
     {

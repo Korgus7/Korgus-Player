@@ -9,6 +9,7 @@ String tr (const char* utf8)
 {
     if (! english || utf8 == nullptr) return String::fromUTF8 (utf8);
     static const std::unordered_map<std::string, const char*> m = {
+        { "Do popredia", "To foreground" },
         { "Vystrihnúť\tCtrl+X", "Cut\tCtrl+X" },
         { "Kopírovať\tCtrl+C", "Copy\tCtrl+C" },
         { "Vložiť\tCtrl+V", "Paste\tCtrl+V" },
