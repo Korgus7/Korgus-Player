@@ -704,11 +704,6 @@ namespace
             if (isUndo) lastBatch.clear();
             else if (! done.empty()) lastBatch = done;
             undoB.setEnabled (! lastBatch.empty());
-            for (auto& d : done)   // mená v priečinku (kvôli kontrole kolízií) – staré preč, nové pridať
-            {
-                existing.removeString (d.first, ! caseSensitive);
-                existing.addIfNotAlreadyThere (d.second, ! caseSensitive);
-            }
             update();
             nameMask.grabKeyboardFocus();
         }
@@ -1198,6 +1193,13 @@ namespace
         }
         String text;
         if (n >= 2 && d[0] == 0xff && d[1] == 0xfe) text = String (CharPointer_UTF16 ((const CharPointer_UTF16::CharType*) (d + 2)), (size_t) (n - 2) / 2);
+        else if (n >= 2 && d[0] == 0xfe && d[1] == 0xff)   // UTF-16 BE
+        {
+            std::vector<CharPointer_UTF16::CharType> w;
+            for (size_t i = 2; i + 1 < n; i += 2) w.push_back ((CharPointer_UTF16::CharType) ((d[i] << 8) | d[i + 1]));
+            w.push_back (0);
+            text = String (CharPointer_UTF16 (w.data()));
+        }
         else if (n >= 3 && d[0] == 0xef && d[1] == 0xbb && d[2] == 0xbf) text = String::fromUTF8 ((const char*) d + 3, (int) n - 3);
         else if (CharPointer_UTF8::isValidString ((const char*) d, (int) n)) text = String::fromUTF8 ((const char*) d, (int) n);
         else
@@ -1294,6 +1296,7 @@ namespace
         std::vector<int> visible;          // indexy do rows (pri „Len rozdiely“ s okolím), -1 = „…“
         int curBlock = -1;
         std::vector<int> blocks;           // začiatky blokov rozdielov (indexy do visible)
+        std::vector<int> blockOf;          // pre každý riadok v visible: číslo bloku rozdielu, inak -1
         double top = 0;                    // prvý zobrazený riadok
         int hoff = 0;                      // vodorovný posun v pixeloch
         static constexpr int rowH = 18;
@@ -1439,15 +1442,17 @@ namespace
                             const long k = (long) i + q;
                             if (k >= 0 && k < (long) rows.size()) keep[(size_t) k] = 1;
                         }
+            blockOf.clear();
             bool skipped = false;
             for (size_t i = 0; i < rows.size(); ++i)
             {
                 if (! keep[i]) { skipped = true; continue; }
-                if (skipped && ! visible.empty()) visible.push_back (-1);
+                if (skipped && ! visible.empty()) { visible.push_back (-1); blockOf.push_back (-1); }
                 skipped = false;
                 const bool startBlock = rows[i].kind != 0 && (i == 0 || rows[i - 1].kind == 0);
                 if (startBlock) blocks.push_back ((int) visible.size());
                 visible.push_back ((int) i);
+                blockOf.push_back (rows[i].kind != 0 ? (int) blocks.size() - 1 : -1);
             }
             curBlock = jmin (curBlock, (int) blocks.size() - 1);
             nextB.setEnabled (! blocks.empty());
@@ -1532,11 +1537,10 @@ namespace
             else if (idx < 0) bg = col::panel;
             if (! bg.isTransparent()) { g.setColour (bg); g.fillRect (gutter, y, getWidth() - gutter, rh); }
             // aktuálny rozdiel – značka v okraji
-            if (curStart >= 0 && d.kind != 0)
+            if (curStart >= 0 && d.kind != 0 && vi < (int) owner.blockOf.size() && owner.blockOf[(size_t) vi] == owner.curBlock)
             {
-                int s = vi;
-                while (s > 0 && owner.visible[(size_t) (s - 1)] >= 0 && owner.rows[(size_t) owner.visible[(size_t) (s - 1)]].kind != 0) --s;
-                if (s == curStart) { g.setColour (col::accentHi); g.fillRect (0, y, 4, rh); }
+                g.setColour (col::accentHi);
+                g.fillRect (0, y, 4, rh);
             }
             if (idx < 0) continue;
             g.setColour (col::textDim);

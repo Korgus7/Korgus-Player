@@ -2803,7 +2803,7 @@ void MainComponent::showBigWhenReady (const File& f)
     {
         if (sp == nullptr || sp->kcMode || sp->fullscreen != nullptr) return;
         if (sp->isShowing() && sp->grid.getSelectedFile() == f) { sp->openFullscreen(); return; }
-        if (++*tries > 40) return;
+        if (++*tries > 100) return;   // najviac asi 7 s
         auto self = weak.lock();
         Timer::callAfterDelay (75, [self] { if (self != nullptr) (*self)(); });
     };

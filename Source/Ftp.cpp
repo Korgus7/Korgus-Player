@@ -369,6 +369,9 @@ void FtpSession::disconnect()
    #if JUCE_WINDOWS
     if (conn != nullptr)
     {
+        DWORD ms = 2000;   // keď server neodpovedá (spadnutá sieť), nečakať dlhšie ako 2 s
+        InternetSetOptionA ((HINTERNET) conn, INTERNET_OPTION_RECEIVE_TIMEOUT, &ms, sizeof (ms));
+        InternetSetOptionA ((HINTERNET) conn, INTERNET_OPTION_SEND_TIMEOUT, &ms, sizeof (ms));
         FtpCommandA ((HINTERNET) conn, FALSE, FTP_TRANSFER_TYPE_ASCII, "QUIT", 0, nullptr);   // slušne sa odhlásiť
         InternetCloseHandle ((HINTERNET) conn);
     }
