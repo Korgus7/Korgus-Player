@@ -355,7 +355,25 @@ void clearClipboard (void* hwnd)
 {
     if (openClip ((HWND) hwnd)) { EmptyClipboard(); CloseClipboard(); }
 }
+void allowForegroundForAny() { AllowSetForegroundWindow (ASFW_ANY); }
+
+void forceForeground (void* hwnd)
+{
+    const auto w = (HWND) hwnd;
+    if (w == nullptr) return;
+    if (IsIconic (w)) ShowWindow (w, SW_RESTORE);
+    // Windows bráni oknu na pozadí prísť dopredu – na chvíľu sa pripojiť k vláknu okna, ktoré je vpredu
+    const DWORD fg = GetWindowThreadProcessId (GetForegroundWindow(), nullptr);
+    const DWORD me = GetCurrentThreadId();
+    const bool attach = fg != 0 && fg != me && AttachThreadInput (fg, me, TRUE);
+    BringWindowToTop (w);
+    SetForegroundWindow (w);
+    SetActiveWindow (w);
+    if (attach) AttachThreadInput (fg, me, FALSE);
+}
 #else
+void allowForegroundForAny() {}
+void forceForeground (void*) {}
 bool setClipboardFiles (void*, const std::vector<std::string>&, bool) { return false; }
 bool getClipboardFiles (std::vector<std::string>& p, bool& c) { p.clear(); c = false; return false; }
 void clearClipboard (void*) {}

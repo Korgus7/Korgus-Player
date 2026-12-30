@@ -20,5 +20,8 @@ namespace kp::netwin
     // schránka so súbormi ako v Prieskumníku (Ctrl+C / Ctrl+X / Ctrl+V), cesty v UTF-8
     bool setClipboardFiles (void* hwnd, const std::vector<std::string>& paths, bool cut);
     bool getClipboardFiles (std::vector<std::string>& paths, bool& cut);
-    void clearClipboard (void* hwnd);                           // bezpecne odpojit USB: 0 hotovo, 1 zariadenie sa nenaslo, 2 pouziva ho iny program
+    void clearClipboard (void* hwnd);
+    // dvojklik v Prieskumníku, keď Player už beží: nové spustenie dovolí starému oknu prísť dopredu
+    void allowForegroundForAny();
+    void forceForeground (void* hwnd);                           // bezpecne odpojit USB: 0 hotovo, 1 zariadenie sa nenaslo, 2 pouziva ho iny program
 }

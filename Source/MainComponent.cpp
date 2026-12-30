@@ -478,6 +478,7 @@ MainComponent::MainComponent (const String& commandLine)
     startlog::mark ("ovládacie prvky hotové");
     if (start.existsAsFile()) openFolder (start.getParentDirectory(), start);
     else openFolder (start, File (settings().getValue ("lastFile")));
+    if (startedWithFile) showBigWhenReady (start);   // fotka otvorená z Prieskumníka sa ukáže veľká
     startlog::mark ("priečinok otvorený: " + start.getFullPathName());
 
     if (settings().getBoolValue ("kcMode", false) && ! startedWithFile)
@@ -2779,6 +2780,34 @@ void MainComponent::openPath (const File& f)
         if (kcMode && commander != nullptr) commander->activePanel().setFolder (f);
         else openFolder (f);
     }
+}
+
+void MainComponent::openFromExplorer (const File& f)
+{
+    // predošlé zobrazenie na celej obrazovke zavrieť (inak by nový obrázok zostal schovaný za ním)
+    if (fullscreen != nullptr || docFullscreen != nullptr || videoFull != nullptr) closeFullscreen();
+    openPath (f);
+    showBigWhenReady (f);
+}
+
+void MainComponent::showBigWhenReady (const File& f)
+{
+    const auto k = kindOf (f);
+    if (! f.existsAsFile() || (k != Kind::Image && k != Kind::Svg)) return;
+    // priečinok sa načítava na pozadí – počkať, kým je súbor vybraný a okno viditeľné (najviac asi 3 s)
+    Component::SafePointer<MainComponent> sp (this);
+    auto tries = std::make_shared<int> (0);
+    auto step = std::make_shared<std::function<void()>>();
+    std::weak_ptr<std::function<void()>> weak = step;
+    *step = [sp, f, tries, weak]
+    {
+        if (sp == nullptr || sp->kcMode || sp->fullscreen != nullptr) return;
+        if (sp->isShowing() && sp->grid.getSelectedFile() == f) { sp->openFullscreen(); return; }
+        if (++*tries > 40) return;
+        auto self = weak.lock();
+        Timer::callAfterDelay (75, [self] { if (self != nullptr) (*self)(); });
+    };
+    (*step)();
 }
 
 void MainComponent::newFolder()

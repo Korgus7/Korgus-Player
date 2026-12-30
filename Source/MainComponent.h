@@ -71,6 +71,8 @@ class MainComponent : public Component, public FileDragAndDropTarget, private Fo
 public:
     explicit MainComponent (const String& commandLine);
     void openPath (const File& f);   // z druheho spustenia (dvojklik v Prieskumniku)
+    void openFromExplorer (const File& f);   // dvojklik v Prieskumníku: obrázok hneď na celú obrazovku
+    void showBigWhenReady (const File& f);
     bool startedWithFile = false;
     ~MainComponent() override;
 

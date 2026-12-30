@@ -1,6 +1,7 @@
 #include "Common.h"
 #include "Popup.h"
 #include "HeifImage.h"
+#include "NetWin.h"
 #include "MainComponent.h"
 #include "VideoStrip.h"
 #include "StartLog.h"
@@ -258,17 +259,20 @@ public:
     bool moreThanOneInstanceAllowed() override
     {
         const auto c = getCommandLineParameters();
-        return c.contains ("--selftest") || c.startsWith ("--decode") || c.contains ("--updated") || c.contains ("--restart") || c.startsWith ("--strip") || c.startsWith ("--cut") || c.startsWith ("--vconv") || c.startsWith ("--test");
+        const bool many = c.contains ("--selftest") || c.startsWith ("--decode") || c.contains ("--updated") || c.contains ("--restart") || c.startsWith ("--strip") || c.startsWith ("--cut") || c.startsWith ("--vconv") || c.startsWith ("--test");
+        if (! many) netwin::allowForegroundForAny();   // toto spustenie (z Prieskumníka) smie pustiť bežiaci Player dopredu
+        return many;
     }
     void anotherInstanceStarted (const String& cmd) override
     {
         if (window == nullptr) return;
         const auto arg = cmd.unquoted().trim();
-        if (arg.isNotEmpty() && File::isAbsolutePath (arg))
-            if (auto* mc = dynamic_cast<MainComponent*> (window->getContentComponent()))
-                mc->openPath (File (arg));
         if (window->isMinimised()) window->setMinimised (false);
         window->toFront (true);
+        if (auto* peer = window->getPeer()) netwin::forceForeground (peer->getNativeHandle());   // Windows inak okno len rozbliká na lište
+        if (arg.isNotEmpty() && File::isAbsolutePath (arg))
+            if (auto* mc = dynamic_cast<MainComponent*> (window->getContentComponent()))
+                mc->openFromExplorer (File (arg));
     }
 
     void initialise (const String& commandLine) override
