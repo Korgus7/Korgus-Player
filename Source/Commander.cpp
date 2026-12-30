@@ -1781,8 +1781,7 @@ void CmdPanel::mouseDown (const MouseEvent& e)
                 setFolder (last.isDirectory() ? last : d);
                 return;
             }
-        owner.driveOverview();
-        return;
+        return;   // klik vedľa diskov nič nerobí – panel Disky sa otvára len ikonou hore
     }
     if (net && netEditArea().contains (p))
     {
